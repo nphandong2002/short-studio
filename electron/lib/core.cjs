@@ -88,7 +88,7 @@ function run(cmd, args, { onStderr, onStdout, cwd, signal } = {}) {
     let out = '', err = '';
     p.stdout.on('data', (d) => { const s = d.toString(); out += s; onStdout && onStdout(s); });
     p.stderr.on('data', (d) => { const s = d.toString(); err += s; if (err.length > 200000) err = err.slice(-100000); onStderr && onStderr(s); });
-    const onAbort = () => { try { p.kill(); } catch {} };
+    const onAbort = () => killTree(p);
     if (signal) { if (signal.aborted) onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     p.on('error', (e) => { running.delete(p); reject(e); });
     p.on('close', (code) => {
@@ -100,7 +100,15 @@ function run(cmd, args, { onStderr, onStdout, cwd, signal } = {}) {
     });
   });
 }
-function killAll() { for (const p of running) { try { p.kill(); } catch {} } }
+// Kill a process and everything it spawned (e.g. yt-dlp → ffmpeg); p.kill() alone leaves children holding the pipes.
+function killTree(p) {
+  if (!p || p.exitCode != null) return;
+  if (process.platform === 'win32' && p.pid) {
+    try { spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); return; } catch {}
+  }
+  try { p.kill(); } catch {}
+}
+function killAll() { for (const p of running) killTree(p); }
 
 // simple semaphore
 function semaphore(n) {

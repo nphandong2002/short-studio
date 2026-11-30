@@ -95,7 +95,7 @@ function listVideosIn(dir, depth = 0) {
 function handle(ch, fn) {
   ipcMain.handle(ch, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; }
-    catch (err) { logger.error('LỖI', err.message); return { ok: false, error: err.message }; }
+    catch (err) { if (!/^Đã hủy/.test(err.message)) logger.error('LỖI', err.message); return { ok: false, error: err.message }; }
   });
 }
 

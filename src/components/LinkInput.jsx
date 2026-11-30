@@ -30,10 +30,18 @@ export default function LinkInput({ settings, saveSettings, onFiles, disabled, t
         onFiles(files);
         setRows((rs) => rs.map((r) => (r.url === url ? { ...r, done: true, pct: 100, status: files.length > 1 ? `Xong · ${files.length} video` : 'Xong · ' + files[0].split(/[\\/]/).pop() } : r)));
       } catch (e) {
+        if (/hủy/i.test(e.message)) {
+          // stop the whole queue: current + waiting links
+          setRows((rs) => rs.map((r) => (!r.done && !r.error ? { ...r, error: 'Đã hủy tải' } : r)));
+          break;
+        }
         setRows((rs) => rs.map((r) => (r.url === url ? { ...r, error: e.message } : r)));
-        if (/hủy/i.test(e.message)) break;
       }
     }
+  };
+  const stop = () => {
+    setRows((rs) => rs.map((r) => (!r.done && !r.error && r.status !== 'Chờ tải' ? { ...r, status: 'Đang dừng...', speed: '' } : r)));
+    window.api.cancelDownload();
   };
 
   return (
@@ -47,7 +55,7 @@ export default function LinkInput({ settings, saveSettings, onFiles, disabled, t
         </div>
         <Select value={quality} onChange={(v) => saveSettings({ linkQuality: v })} options={QUALITIES} style={{ width: 130 }} />
         {busy
-          ? <Btn icon="stop" variant="danger-ghost" onClick={() => window.api.cancelDownload()}>Dừng tải</Btn>
+          ? <Btn icon="stop" variant="danger-ghost" onClick={stop}>Dừng tải</Btn>
           : <Btn icon="download" variant="primary" onClick={start} disabled={disabled || !text.trim()}>Tải về</Btn>}
       </div>
       {rows.length > 0 && (

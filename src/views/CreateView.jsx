@@ -25,7 +25,7 @@ function TplIcon({ tpl }) {
   );
 }
 
-export default function CreateView({ settings, saveSettings, design, setDesign, files, setFiles, job, toast }) {
+export default function CreateView({ settings, saveSettings, design, setDesign, files, setFiles, linkMeta, setLinkMeta, job, toast }) {
   const [tab, setTab] = useState('tpl');
   const [cat, setCat] = useState('all');
   const [frameFilter, setFrameFilter] = useState('all');
@@ -44,6 +44,10 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
     setFiles((cur) => [...cur, ...ok.filter((f) => !cur.includes(f))]);
     if (list.length && !ok.length) toast('Không có file video hợp lệ', 'err');
   };
+  const addRemote = (entries) => {
+    setLinkMeta((m) => ({ ...m, ...Object.fromEntries(entries.map((e) => [e.url, e])) }));
+    setFiles((cur) => [...cur, ...entries.map((e) => e.url).filter((u) => !cur.includes(u))]);
+  };
   const pickVideos = async () => addFiles(await window.api.pickVideos());
   const pickFolder = async () => addFiles(await window.api.pickFolderVideos());
   const onDrop = (e) => {
@@ -58,7 +62,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
     if (running) return window.api.cancelJob();
     if (!files.length) return toast('Hãy chọn ít nhất 1 video', 'err');
     try {
-      await window.api.startJob({ files, cut, design, outputDir: settings.outputDir });
+      await window.api.startJob({ files, cut, design, outputDir: settings.outputDir, titles: Object.fromEntries(files.filter((f) => linkMeta[f]).map((f) => [f, linkMeta[f].title])) });
     } catch (e) { toast(e.message, 'err'); }
   };
 
@@ -95,7 +99,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
           </div>
         </div>
         <div className="card-body">
-          <LinkInput settings={settings} saveSettings={saveSettings} onFiles={addFiles} disabled={running} toast={toast} />
+          <LinkInput settings={settings} saveSettings={saveSettings} onFiles={addFiles} onRemote={addRemote} disabled={running} toast={toast} />
           {!files.length ? (
             <div className={'dropzone' + (dragOver ? ' over' : '')} onClick={pickVideos}
               onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
@@ -113,8 +117,9 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
                   return (
                     <div key={f} className="file-row">
                       <span className="muted mono">{i + 1}.</span>
-                      <Icon name="fileVideo" size={15} />
-                      <span className="file-name" title={f}>{f.split(/[\\/]/).pop()}</span>
+                      <Icon name={/^https?:/.test(f) ? 'link' : 'fileVideo'} size={15} />
+                      <span className="file-name" title={f}>{/^https?:/.test(f) ? (v?.name && v.name !== f ? v.name : linkMeta[f]?.title || f) : f.split(/[\\/]/).pop()}</span>
+                      {/^https?:/.test(f) && <span className="url-pill" title="Phân tích từ link — chỉ tải đoạn được chọn">LINK{linkMeta[f]?.duration ? ' · ' + Math.round(linkMeta[f].duration / 60) + ' phút' : ''}</span>}
                       {v && (
                         <span className={'file-stage ' + (v.error ? 'err' : v.stage === 'Hoàn tất' ? 'ok' : '')} title={v.error || ''}>
                           {v.error ? 'Lỗi: ' + v.error : v.stage}{v.total ? ` · ${v.done}/${v.total}` : ''}

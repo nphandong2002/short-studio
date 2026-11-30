@@ -37,6 +37,35 @@ const FORMATS = {
 
 let current = null;
 
+// Optional cookies (Settings) — needed when YouTube asks "Sign in to confirm you're not a bot" or for age-restricted videos.
+function cookieArgs() {
+  const s = getSettings();
+  if (s.ytCookiesFile && fs.existsSync(s.ytCookiesFile)) return ['--cookies', s.ytCookiesFile];
+  if (s.ytCookies) return ['--cookies-from-browser', s.ytCookies];
+  return [];
+}
+
+function friendly(stderr, fallback) {
+  const line = String(stderr || '').split('\n').filter((l) => /ERROR/.test(l)).pop() || String(fallback || '');
+  if (/confirm you.re not a bot|Sign in to confirm/i.test(line)) return 'YouTube đang yêu cầu xác minh chống bot — vào Cài đặt → Tải video từ link → chọn "Lấy cookie từ trình duyệt" (trình duyệt đã đăng nhập YouTube), hoặc đợi ít phút rồi thử lại';
+  if (/could not copy .*cookie|failed to decrypt|cookies? database/i.test(line)) return 'Không đọc được cookie trình duyệt — đóng hẳn trình duyệt rồi thử lại, hoặc dùng Firefox / file cookies.txt';
+  if (/Private video|members-only|Join this channel/i.test(line)) return 'Video riêng tư / chỉ dành cho hội viên — cần cookie của tài khoản có quyền xem';
+  if (/Video unavailable|is not available/i.test(line)) return 'Video không khả dụng (đã xóa, bị chặn vùng hoặc sai link)';
+  return line.replace(/^.*?ERROR:\s*(\[[^\]]+\]\s*)?/, '') + ' — thử "Cập nhật yt-dlp" trong Cài đặt nếu link vẫn mở được trên trình duyệt';
+}
+
+// Run yt-dlp with the cookie settings; errors come back in plain Vietnamese.
+async function ytRun(args, opts = {}) {
+  const exe = await ensure(null, opts.signal);
+  try { return await run(exe, [...cookieArgs(), ...args], opts); }
+  catch (e) {
+    if (opts.signal?.aborted) throw e;
+    const err = new Error(friendly(e.stderr, e.message));
+    err.stderr = e.stderr;
+    throw err;
+  }
+}
+
 // Downloads one link (video or playlist). Returns the list of local files.
 async function fetchUrl(url, { quality = '1080', onProgress } = {}) {
   const ctrl = new AbortController();
@@ -58,7 +87,7 @@ async function fetchUrl(url, { quality = '1080', onProgress } = {}) {
     '--progress-template', 'download:SSPROG %(progress._percent_str)s|%(progress._speed_str)s|%(progress._total_bytes_str)s%(progress._total_bytes_estimate_str)s',
     '--print', 'before_dl:SSID %(id)s',
     '--print', 'after_move:SSFILE %(filepath)s',
-    url,
+    ...cookieArgs(), url,
   ];
   logger.info('TẢI LINK', `Bắt đầu tải: ${url}`);
   const handle = (text) => {
@@ -81,9 +110,9 @@ async function fetchUrl(url, { quality = '1080', onProgress } = {}) {
       logger.warn('TẢI LINK', 'Đã dừng tải: ' + url);
       throw new Error('Đã hủy tải');
     }
-    const msg = (e.stderr || e.message).split('\n').filter((l) => /ERROR/.test(l)).pop() || e.message;
+    const msg = friendly(e.stderr, e.message);
     // keep what finished in a playlist, otherwise fail
-    if (!files.length) throw new Error(msg.replace(/^ERROR:\s*/, '') + ' — thử "Cập nhật yt-dlp" trong Cài đặt nếu link vẫn mở được trên trình duyệt');
+    if (!files.length) throw new Error(msg);
     logger.warn('TẢI LINK', msg);
   } finally { current = null; }
   const ok = [...new Set(files)].filter((f) => fs.existsSync(f));
@@ -103,4 +132,4 @@ function removePartials(dir, ids) {
 
 function cancel() { if (current) current.abort(); }
 
-module.exports = { fetchUrl, cancel, update, downloadDir, installed: () => fs.existsSync(exePath()) };
+module.exports = { ytRun, fetchUrl, cancel, update, downloadDir, ensure, FORMATS, installed: () => fs.existsSync(exePath()) };

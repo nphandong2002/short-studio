@@ -119,7 +119,7 @@ function registerIpc() {
     return r.canceled ? null : r.filePaths[0];
   });
   handle('dialog:file', async (kind) => {
-    const filters = kind === 'image' ? [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }] : [{ name: 'Âm thanh', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg'] }];
+    const filters = kind === 'text' ? [{ name: 'cookies.txt', extensions: ['txt'] }] : kind === 'image' ? [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }] : [{ name: 'Âm thanh', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg'] }];
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
     return r.canceled ? null : r.filePaths[0];
   });
@@ -137,6 +137,7 @@ function registerIpc() {
     return files;
   });
   handle('url:cancel', () => ytdlp.cancel());
+  handle('url:expand', (url) => require('./lib/remote.cjs').expand(url));
   handle('url:update', () => ytdlp.update());
   handle('url:dir', () => ytdlp.downloadDir());
   handle('gemini:models', (key) => gemini.listModels(key));

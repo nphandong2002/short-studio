@@ -107,7 +107,7 @@ const CLIP_SCHEMA = {
   required: ['clips'],
 };
 
-async function analyze({ words, duration, language, cut, videoName, signal }) {
+async function analyze({ words, duration, language, cut, videoName, extra = '', signal }) {
   const s = getSettings();
   const lines = wordsToLines(words);
   const transcript = lines.map((l) => `[${l.s.toFixed(1)}-${l.e.toFixed(1)}] ${l.text}`).join('\n');
@@ -133,6 +133,7 @@ RULES:
 - "emotion": the dominant emotion of the clip.
 - Sort clips by score descending.
 
+${extra ? '\n' + extra + '\n' : ''}
 TRANSCRIPT:
 ${transcript}`;
   const text = await call(s.geminiModel || 'gemini-2.5-flash', {
@@ -143,7 +144,7 @@ ${transcript}`;
 }
 
 // Fallback when no Gemini key: choose dense-speech windows aligned to sentences.
-function heuristicClips({ words, duration, cut }) {
+function heuristicClips({ words, duration, cut, activity }) {
   const lines = wordsToLines(words);
   const [minL, maxL] = LENGTHS[cut.length] || LENGTHS.auto;
   const target = Math.min(maxL, Math.max(minL, (minL + maxL) / 2));
@@ -156,7 +157,8 @@ function heuristicClips({ words, duration, cut }) {
       if (dur >= minL * 0.8) candidates.push({ i, j: j - 1, dur, density: wc / dur, q: /\?/.test(lines[i].text) ? 1.15 : 1 });
     }
   }
-  candidates.sort((a, b) => b.density * b.q - a.density * a.q);
+  const rank = (c) => c.density * c.q * (activity ? 1 + activity(lines[c.i].s, lines[c.j].e) : 1);
+  candidates.sort((a, b) => rank(b) - rank(a));
   const want = cut.count === 'auto' ? Math.max(1, Math.min(8, Math.round(duration / 180))) : Number(cut.count);
   const picked = [];
   for (const c of candidates) {
@@ -172,6 +174,43 @@ function heuristicClips({ words, duration, cut }) {
       segments: [{ start: lines[c.i].s, end: lines[c.j].e }],
     };
   });
+}
+
+// No captions: let Gemini watch the public YouTube video itself (no download), in chunks of up to 2h.
+async function analyzeYoutube({ url, duration, cut, videoName, extra = '', signal }) {
+  const s = getSettings();
+  const [minL, maxL] = LENGTHS[cut.length] || LENGTHS.auto;
+  const CHUNK = 7200;
+  const chunks = [];
+  for (let t = 0; t < Math.max(duration, 1); t += CHUNK) chunks.push([t, Math.min(duration || CHUNK, t + CHUNK)]);
+  const titleLang = cut.titleLang === 'source' ? 'the same language as the video' : LANG_NAMES[cut.titleLang] || cut.titleLang;
+  const per = cut.count === 'auto' ? null : Math.max(1, Math.ceil(Number(cut.count) / chunks.length));
+  let all = [];
+  for (const [a, b] of chunks) {
+    logger.info('AI', `Gemini xem trực tiếp video qua link: ${Math.round(a / 60)}-${Math.round(b / 60)} phút...`);
+    const prompt = `You are a top short-form video editor. Watch this part of the video "${videoName}" (from ${a}s to ${b}s of the full video) and pick the best moments for vertical shorts.
+MODE: ${MODE_TEXT[cut.mode] || MODE_TEXT.viral}
+LENGTH: total duration of each clip must be between ${minL} and ${maxL} seconds.
+COUNT: ${per ? `exactly ${per} clips` : 'choose the best number yourself (about one per 5-10 minutes of strong content, max 10)'}.
+IMPORTANT: all start/end values are in SECONDS FROM THE START OF THE FULL VIDEO (so between ${a} and ${b}). Cut at sentence boundaries.
+"title": short hook headline (max 8 words) in ${titleLang}. "caption": 1-2 sentence post caption in ${titleLang}. "hashtags": 3-6. "score": virality 0-100. Sort by score.${extra ? '\n' + extra : ''}`;
+    const text = await call(s.geminiModel || 'gemini-2.5-flash', {
+      contents: [{ role: 'user', parts: [
+        { fileData: { fileUri: url }, videoMetadata: { startOffset: `${a}s`, endOffset: `${b}s` } },
+        { text: prompt },
+      ] }],
+      generationConfig: { temperature: 0.6, mediaResolution: 'MEDIA_RESOLUTION_LOW', responseMimeType: 'application/json', responseSchema: CLIP_SCHEMA },
+    }, signal);
+    let clips = parseJson(text).clips || [];
+    // If the model answered relative to the chunk, shift into the full-video timeline.
+    const segs = clips.flatMap((c) => c.segments || []);
+    if (a > 0 && segs.length && segs.every((g) => g.end <= b - a + 5) && segs.some((g) => g.start < a)) {
+      clips = clips.map((c) => ({ ...c, segments: c.segments.map((g) => ({ start: g.start + a, end: g.end + a })) }));
+    }
+    all = all.concat(clips.map((c) => ({ ...c, segments: (c.segments || []).filter((g) => g.end > g.start && g.start >= a - 5 && g.end <= b + 5) })));
+  }
+  all.sort((x, y) => (y.score || 0) - (x.score || 0));
+  return cut.count === 'auto' ? all : all.slice(0, Number(cut.count));
 }
 
 async function transcribeAudio(mp3, signal) {
@@ -203,4 +242,4 @@ async function rewriteTitle(title, lang) {
   return text.trim().replace(/^"|"$/g, '');
 }
 
-module.exports = { analyze, heuristicClips, transcribeAudio, listModels, rewriteTitle, wordsToLines, hasKey: () => keys().length > 0 };
+module.exports = { analyze, analyzeYoutube, heuristicClips, transcribeAudio, listModels, rewriteTitle, wordsToLines, hasKey: () => keys().length > 0 };

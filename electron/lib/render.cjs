@@ -108,10 +108,10 @@ function buildFilter(spec, info, inputs) {
 
 async function renderClip(spec, { overlayPng, onProgress, signal, encoderId } = {}) {
   const s = getSettings();
-  const info = spec.sourceInfo || (spec.sourceInfo = await probe(spec.source));
+  const info = spec.sourceInfo || (spec.sourceInfo = await probe(spec.segments[0].file || spec.source));
   const work = ensureDir(path.join(paths.tmp, spec.id));
   const args = ['-hide_banner', '-y'];
-  for (const seg of spec.segments) args.push('-ss', seg.start.toFixed(3), '-t', (seg.end - seg.start).toFixed(3), '-i', spec.source);
+  for (const seg of spec.segments) args.push('-ss', seg.start.toFixed(3), '-t', (seg.end - seg.start).toFixed(3), '-i', seg.file || spec.source); // seg.file: downloaded section of a remote video
   const inputs = {};
   let idx = spec.segments.length;
   if (overlayPng && fs.existsSync(overlayPng)) { args.push('-i', overlayPng); inputs.overlay = idx++; }

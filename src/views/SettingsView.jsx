@@ -136,7 +136,22 @@ export default function SettingsView({ settings, saveSettings, system, setSystem
               <Btn onClick={async () => { const d = await window.api.pickDir(dlDir); if (d) { await saveSettings({ downloadDir: d }); setDlDir(d); } }}>Đổi</Btn>
             </div>
           </Field>
-          <p className="muted small" style={{ marginBottom: 0 }}>Chỉ tải video của bạn hoặc video bạn có quyền sử dụng — điều khoản của YouTube không cho phép tải nội dung khi không có nút tải chính thức.</p>
+          <div className="grid2" style={{ marginTop: 14 }}>
+            <Field label="Lấy cookie từ trình duyệt (khi YouTube đòi xác minh chống bot / video giới hạn tuổi)">
+              <Select value={settings.ytCookies || ''} onChange={(v) => saveSettings({ ytCookies: v })} options={[
+                { id: '', name: 'Không dùng' }, { id: 'firefox', name: 'Firefox (ổn định nhất)' }, { id: 'edge', name: 'Microsoft Edge (cần đóng trình duyệt)' },
+                { id: 'chrome', name: 'Google Chrome (cần đóng trình duyệt)' }, { id: 'brave', name: 'Brave' }, { id: 'opera', name: 'Opera' },
+              ]} />
+            </Field>
+            <Field label="Hoặc file cookies.txt (xuất từ tiện ích trình duyệt)">
+              <div className="row gap8">
+                <input className="input grow mono" readOnly value={settings.ytCookiesFile || ''} placeholder="Chưa chọn" />
+                <Btn onClick={async () => { const f = await window.api.pickFile('text'); if (f) saveSettings({ ytCookiesFile: f }); }}>Chọn</Btn>
+                {settings.ytCookiesFile && <Btn icon="x" onClick={() => saveSettings({ ytCookiesFile: '' })} />}
+              </div>
+            </Field>
+          </div>
+          <p className="muted small" style={{ marginBottom: 0 }}>Cookie chỉ được yt-dlp đọc trên máy này để YouTube nhận ra tài khoản của bạn, không gửi đi đâu khác. Chỉ tải video của bạn hoặc video bạn có quyền sử dụng — điều khoản của YouTube không cho phép tải nội dung khi không có nút tải chính thức.</p>
         </div>
       </section>
     </div>

@@ -63,7 +63,8 @@ function applyLines(words, perLine, editedLines) {
 async function reexport(file, patch, overlayProvider) {
   const spec = readSpec(file.replace(/\.mp4$/i, '.json'));
   if (!spec) throw new Error('Không tìm thấy dữ liệu clip');
-  if (!fs.existsSync(spec.source)) throw new Error('Video gốc đã bị xóa/di chuyển: ' + spec.source);
+  const missing = (spec.segments || []).map((g) => g.file || spec.source).find((p) => !fs.existsSync(p));
+  if (missing) throw new Error('Video gốc đã bị xóa/di chuyển: ' + missing);
   if (patch.title != null) spec.title = patch.title;
   if (patch.caption != null) spec.caption = patch.caption;
   if (patch.design) spec.design = { ...spec.design, ...patch.design };

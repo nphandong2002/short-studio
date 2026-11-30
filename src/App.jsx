@@ -28,6 +28,7 @@ export default function App() {
   const [design, setDesign] = useState(null);
   const [files, setFiles] = useState([]);
   const [frame, setFrame] = useState(null);
+  const [linkMeta, setLinkMeta] = useState({});
   const [logOpen, setLogOpen] = useState(true);
   const [keyOpen, setKeyOpen] = useState(false);
   const [keyInput, setKeyInput] = useState('');
@@ -83,10 +84,11 @@ export default function App() {
   }, [design]);
 
   // preview frame from first selected video
+  const firstLocal = files.find((f) => !/^https?:/.test(f));
   useEffect(() => {
-    if (!files.length) { setFrame(null); return; }
-    window.api.grabFrame(files[0]).then(setFrame).catch(() => setFrame(null));
-  }, [files[0]]);
+    if (!firstLocal) { setFrame(null); return; }
+    window.api.grabFrame(firstLocal).then(setFrame).catch(() => setFrame(null));
+  }, [firstLocal]);
 
   const recheck = async () => setSystem(await window.api.checkSystem(true));
 
@@ -128,7 +130,7 @@ export default function App() {
 
         <main className="main">
           <div className="content">
-            {view === 'create' && <CreateView settings={settings} saveSettings={saveSettings} design={design} setDesign={setDesign} files={files} setFiles={setFiles} job={job} toast={toast} />}
+            {view === 'create' && <CreateView settings={settings} saveSettings={saveSettings} design={design} setDesign={setDesign} files={files} setFiles={setFiles} linkMeta={linkMeta} setLinkMeta={setLinkMeta} job={job} toast={toast} />}
             {view === 'gemini' && <GeminiView settings={settings} saveSettings={saveSettings} toast={toast} recheck={recheck} />}
             {view === 'output' && <OutputView toast={toast} refreshKey={outKey} />}
             {view === 'settings' && <SettingsView settings={settings} saveSettings={saveSettings} system={system} setSystem={setSystem} toast={toast} />}

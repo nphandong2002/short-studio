@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   useStt: (m) => invoke('stt:use', m),
   downloadUrl: (u, q) => invoke('url:download', u, q),
   cancelDownload: () => invoke('url:cancel'),
+  expandUrl: (u) => invoke('url:expand', u),
   updateYtdlp: () => invoke('url:update'),
   downloadDir: () => invoke('url:dir'),
   geminiModels: (k) => invoke('gemini:models', k),

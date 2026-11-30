@@ -291,3 +291,16 @@ textarea.masked { -webkit-text-security: disc; }
 .toasts { position: fixed; bottom: 46px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 9px; background: #0f2a1d; border: 1px solid #1e6a3e; color: #bbf7d0; box-shadow: 0 10px 30px rgba(0,0,0,.4); max-width: 460px; animation: fadeIn .2s; }
 .toast.err { background: #2a1219; border-color: #6b1f2c; color: #fecaca; }
+
+/* ---------- link download ---------- */
+.link-box { margin-bottom: 14px; }
+.link-input { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); color: var(--muted); }
+.link-input:focus-within { border-color: var(--primary2); }
+.link-input input { flex: 1; min-width: 0; border: none; background: none; outline: none; color: var(--text); }
+.dl-list { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.dl-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.dl-row:last-child { border-bottom: none; }
+.dl-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c3ccdf; }
+.dl-status { width: 360px; flex: none; display: flex; flex-direction: column; gap: 4px; color: #93c5fd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.err-text { color: #fca5a5; }
+.ok-icon { color: #4ade80; }

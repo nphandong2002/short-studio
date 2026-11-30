@@ -8,6 +8,7 @@ const gemini = require('./lib/gemini.cjs');
 const pipeline = require('./lib/pipeline.cjs');
 const outputs = require('./lib/outputs.cjs');
 const render = require('./lib/render.cjs');
+const ytdlp = require('./lib/ytdlp.cjs');
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|webm|m4v|flv|wmv)$/i;
 let win;
@@ -51,7 +52,7 @@ function createWindow() {
   if (process.env.SS_SHOT) {
     win.webContents.once('did-finish-load', async () => {
       await new Promise((r) => setTimeout(r, Number(process.env.SS_WAIT || 2500)));
-      if (process.env.SS_JS) { await win.webContents.executeJavaScript(process.env.SS_JS).catch((e) => console.error(e)); await new Promise((r) => setTimeout(r, Number(process.env.SS_WAIT2 || 1200))); }
+      if (process.env.SS_JS) { const r = await win.webContents.executeJavaScript(process.env.SS_JS).catch((e) => 'JSERR ' + e.message); console.log('SS_JS result:', r); await new Promise((r) => setTimeout(r, Number(process.env.SS_WAIT2 || 1200))); }
       const img = await win.webContents.capturePage();
       fs.writeFileSync(process.env.SS_SHOT, img.toPNG());
       if (!process.env.SS_KEEP) app.quit();
@@ -130,6 +131,14 @@ function registerIpc() {
     return await system.check(true);
   });
   handle('stt:use', async (model) => { saveSettings({ sttModel: model }); return await system.check(true); });
+  handle('url:download', async (url, quality) => {
+    const files = await ytdlp.fetchUrl(url, { quality, onProgress: (p) => win.webContents.send('url:progress', { url, ...p }) });
+    if (!files.length) throw new Error('Không tải được video nào từ link này');
+    return files;
+  });
+  handle('url:cancel', () => ytdlp.cancel());
+  handle('url:update', () => ytdlp.update());
+  handle('url:dir', () => ytdlp.downloadDir());
   handle('gemini:models', (key) => gemini.listModels(key));
   handle('gemini:rewrite', (title) => gemini.rewriteTitle(title));
   handle('job:start', async (opts) => {

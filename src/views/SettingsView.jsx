@@ -17,6 +17,14 @@ export default function SettingsView({ settings, saveSettings, system, setSystem
   const [checking, setChecking] = useState(false);
   const [dl, setDl] = useState(null); // {model, kind, got, total}
   useEffect(() => window.api.on('stt:progress', setDl), []);
+  const [dlDir, setDlDir] = useState('');
+  const [ytBusy, setYtBusy] = useState(false);
+  useEffect(() => { window.api.downloadDir().then(setDlDir); }, []);
+  const updateYt = async () => {
+    setYtBusy(true);
+    try { toast(await window.api.updateYtdlp()); } catch (e) { toast(e.message, 'err'); }
+    setYtBusy(false);
+  };
   const check = async () => {
     setChecking(true);
     try { setSystem(await window.api.checkSystem(true)); toast('Đã kiểm tra máy'); } catch (e) { toast(e.message, 'err'); }
@@ -113,6 +121,22 @@ export default function SettingsView({ settings, saveSettings, system, setSystem
               </div>
             </Field>
           </details>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div><h3>Tải Video Từ Link (YouTube / TikTok / Facebook...)</h3><p>Dùng yt-dlp (tự cài lần đầu). Nếu link bị lỗi do nền tảng thay đổi, bấm Cập nhật yt-dlp.</p></div>
+          <Btn icon="refresh" onClick={updateYt} disabled={ytBusy}>{ytBusy ? 'Đang cập nhật...' : 'Cập nhật yt-dlp'}</Btn>
+        </div>
+        <div className="card-body">
+          <Field label="Thư mục lưu video tải về">
+            <div className="row gap8">
+              <input className="input grow" readOnly value={dlDir} onClick={() => window.api.openPath(dlDir)} title="Bấm để mở thư mục" />
+              <Btn onClick={async () => { const d = await window.api.pickDir(dlDir); if (d) { await saveSettings({ downloadDir: d }); setDlDir(d); } }}>Đổi</Btn>
+            </div>
+          </Field>
+          <p className="muted small" style={{ marginBottom: 0 }}>Chỉ tải video của bạn hoặc video bạn có quyền sử dụng — điều khoản của YouTube không cho phép tải nội dung khi không có nút tải chính thức.</p>
         </div>
       </section>
     </div>

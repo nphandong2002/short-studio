@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
+import LinkInput from '../components/LinkInput.jsx';
 import { Select, Field, Toggle, Slider, ColorBtn, Btn, Modal } from '../components/ui.jsx';
 import {
   TEMPLATES, TEMPLATE_CATS, FRAME_MODES, SUB_STYLES, FONTS, CUT_MODES, LENGTHS, COUNTS, LANGS, THREADS,
@@ -86,7 +87,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
         <div className="card-head">
           <div>
             <h3>1. Video đầu vào &amp; Cài đặt cắt AI</h3>
-            <p>Hỗ trợ chọn 1 video hoặc hàng loạt nhiều video / cả thư mục chạy song song</p>
+            <p>Dán link YouTube / TikTok, chọn 1 video hoặc hàng loạt nhiều video / cả thư mục chạy song song</p>
           </div>
           <div className="row gap8">
             <Btn icon="plus" onClick={pickVideos} disabled={running}>Chọn video</Btn>
@@ -94,6 +95,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
           </div>
         </div>
         <div className="card-body">
+          <LinkInput settings={settings} saveSettings={saveSettings} onFiles={addFiles} disabled={running} toast={toast} />
           {!files.length ? (
             <div className={'dropzone' + (dragOver ? ' over' : '')} onClick={pickVideos}
               onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={onDrop}>

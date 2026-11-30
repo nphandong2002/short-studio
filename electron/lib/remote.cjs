@@ -139,15 +139,31 @@ function chatSpikes(per, top = 15) {
 
 // Download only [start-pad, end+pad] of the video. Returns where the wanted part sits inside the file.
 const PAD = 1.5;
-async function section(inf, start, end, dir, quality, signal) {
+async function section(inf, start, end, dir, quality, signal, onProgress) {
   const s0 = Math.max(0, start - PAD);
   const e0 = inf.duration ? Math.min(inf.duration, end + PAD) : end + PAD;
   const base = `${inf.id}_${s0.toFixed(1)}-${e0.toFixed(1)}`;
   const file = path.join(dir, base + '.mp4');
   if (!fs.existsSync(file)) {
-    await ytdlp.ytRun([...COMMON, '--no-part', '-f', ytdlp.FORMATS[quality] || ytdlp.FORMATS['1080'], '--merge-output-format', 'mp4',
+    // Sections are fetched by ffmpeg (video pass, then audio pass): read its time= lines;
+    // the progress template covers the native downloader.
+    let pass = 0, last = 0;
+    const len = e0 - s0;
+    const report = (t) => {
+      if (!onProgress) return;
+      for (const m of t.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)) {
+        const sec = +m[1] * 3600 + +m[2] * 60 + +m[3];
+        if (sec + 1 < last) pass++;
+        last = sec;
+        onProgress(Math.min(97, ((Math.min(pass, 1) * 100 + Math.min(100, (sec / len) * 100)) / 2)));
+      }
+      const p = t.match(/SSPROG\s*([\d.]+)%/);
+      if (p) onProgress(Math.min(97, parseFloat(p[1])));
+    };
+    await ytdlp.ytRun([...COMMON, '--newline', '--progress', '--progress-template', 'download:SSPROG %(progress._percent_str)s',
+      '--no-part', '-f', ytdlp.FORMATS[quality] || ytdlp.FORMATS['1080'], '--merge-output-format', 'mp4',
       '--ffmpeg-location', path.dirname(paths.ffmpeg), '--download-sections', `*${s0.toFixed(2)}-${e0.toFixed(2)}`, '--force-keyframes-at-cuts',
-      '-o', path.join(dir, base + '.%(ext)s'), inf.url], { signal });
+      '-o', path.join(dir, base + '.%(ext)s'), inf.url], { signal, onStdout: report, onStderr: report });
     if (!fs.existsSync(file)) {
       const alt = fs.readdirSync(dir).find((f) => f.startsWith(base + '.') && !/\.f\d+/.test(f));
       if (!alt) throw new Error('Không tải được đoạn ' + base);

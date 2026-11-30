@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import Icon from './components/Icon.jsx';
 import LogPanel from './components/LogPanel.jsx';
+import { StatusJob } from './components/JobProgress.jsx';
 import Preview from './components/Preview.jsx';
 import { Modal, Btn, Field } from './components/ui.jsx';
 import CreateView from './views/CreateView.jsx';
@@ -90,6 +91,9 @@ export default function App() {
     window.api.grabFrame(firstLocal).then(setFrame).catch(() => setFrame(null));
   }, [firstLocal]);
 
+  // automated UI checks (SS_SHOT) can load files into the list
+  if (window.api?.testMode) window.__ss = { setFiles };
+
   const recheck = async () => setSystem(await window.api.checkSystem(true));
 
   if (!window.api) return <div className="boot">Hãy mở bằng ứng dụng Electron (npm run dev).</div>;
@@ -147,7 +151,7 @@ export default function App() {
         <span>STT: {system?.sttLabel || '...'}</span>
         <span className={system?.geminiReady ? '' : 'warn-text'}>Gemini: {system?.geminiReady ? 'Sẵn sàng' : 'Chưa kết nối'}</span>
         <div className="grow" />
-        <span>{running ? `Đang xử lý ${job.videos.filter((v) => v.stage === 'Hoàn tất').length}/${job.videos.length} video...` : 'Sẵn sàng'}</span>
+        <StatusJob job={job} />
         <span className="mono">v1.0.0</span>
       </footer>
 

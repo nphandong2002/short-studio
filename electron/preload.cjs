@@ -40,4 +40,5 @@ contextBridge.exposeInMainWorld('api', {
   saveLog: (t) => invoke('log:save', t),
   on,
   sendOverlay: (payload) => ipcRenderer.send('overlay:result', payload),
+  testMode: !!process.env.SS_SHOT, // automated UI checks only
 });

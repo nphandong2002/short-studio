@@ -15,11 +15,17 @@ async function probe(file) {
   return { duration: Number(j.format?.duration) || 0, width: v?.width || 1920, height: v?.height || 1080, fps, hasAudio: !!a, size: Number(j.format?.size) || 0 };
 }
 
-async function extractAudio(src, out, { mp3 = false, signal } = {}) {
-  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-vn', '-ac', '1', '-ar', '16000'];
+async function extractAudio(src, out, { mp3 = false, signal, duration, onProgress } = {}) {
+  const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2', '-y', '-i', src, '-vn', '-ac', '1', '-ar', '16000'];
   if (mp3) args.push('-c:a', 'libmp3lame', '-b:a', '24k'); else args.push('-c:a', 'pcm_s16le');
   args.push(out);
-  await run(paths.ffmpeg, args, { signal });
+  await run(paths.ffmpeg, args, {
+    signal,
+    onStderr: (t) => {
+      const m = duration && onProgress && t.match(/time=(\d+):(\d+):(\d+\.\d+)/);
+      if (m) onProgress(Math.min(99, ((+m[1] * 3600 + +m[2] * 60 + +m[3]) / duration) * 100));
+    },
+  });
   return out;
 }
 

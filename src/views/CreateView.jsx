@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import LinkInput from '../components/LinkInput.jsx';
+import { JobSummary, VideoProgress } from '../components/JobProgress.jsx';
 import { Select, Field, Toggle, Slider, ColorBtn, Btn, Modal } from '../components/ui.jsx';
 import {
   TEMPLATES, TEMPLATE_CATS, FRAME_MODES, SUB_STYLES, FONTS, CUT_MODES, LENGTHS, COUNTS, LANGS, THREADS,
@@ -111,22 +112,21 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
             </div>
           ) : (
             <div onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+              {job?.videos?.length > 0 && job.videos.some((x) => files.includes(x.file)) && <JobSummary job={job} />}
               <div className="file-list">
                 {files.map((f, i) => {
                   const v = job?.videos?.find((x) => x.file === f);
                   return (
-                    <div key={f} className="file-row">
+                    <div key={f} className="file-item">
+                    <div className="file-row">
                       <span className="muted mono">{i + 1}.</span>
                       <Icon name={/^https?:/.test(f) ? 'link' : 'fileVideo'} size={15} />
                       <span className="file-name" title={f}>{/^https?:/.test(f) ? (v?.name && v.name !== f ? v.name : linkMeta[f]?.title || f) : f.split(/[\\/]/).pop()}</span>
                       {/^https?:/.test(f) && <span className="url-pill" title="Phân tích từ link — chỉ tải đoạn được chọn">LINK{linkMeta[f]?.duration ? ' · ' + Math.round(linkMeta[f].duration / 60) + ' phút' : ''}</span>}
-                      {v && (
-                        <span className={'file-stage ' + (v.error ? 'err' : v.stage === 'Hoàn tất' ? 'ok' : '')} title={v.error || ''}>
-                          {v.error ? 'Lỗi: ' + v.error : v.stage}{v.total ? ` · ${v.done}/${v.total}` : ''}
-                          {!v.error && v.stage !== 'Hoàn tất' && v.stage !== 'Chờ' && <span className="bar"><i style={{ width: `${v.pct || 0}%` }} /></span>}
-                        </span>
-                      )}
+                      {v && <span className={'file-stage ' + (v.error ? 'err' : v.stage === 'Hoàn tất' ? 'ok' : '')}>{v.error ? (v.stage === 'Đã hủy' ? 'Đã hủy' : 'Lỗi') : v.stage}</span>}
                       {!running && <button className="icon-btn sm" onClick={() => setFiles(files.filter((x) => x !== f))}><Icon name="x" size={14} /></button>}
+                    </div>
+                    {v && v.stage !== 'Chờ' && <VideoProgress v={v} />}
                     </div>
                   );
                 })}

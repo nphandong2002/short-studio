@@ -108,16 +108,67 @@ async function fetchUrl(url, { quality = '1080', onProgress } = {}) {
     if (ctrl.signal.aborted) {
       setTimeout(() => removePartials(dir, ids), 800); // wait for taskkill to release file handles
       logger.warn('TẢI LINK', 'Đã dừng tải: ' + url);
+      current = null;
       throw new Error('Đã hủy tải');
     }
     const msg = friendly(e.stderr, e.message);
     // keep what finished in a playlist, otherwise fail
-    if (!files.length) throw new Error(msg);
+    if (!files.length) { current = null; throw new Error(msg); }
     logger.warn('TẢI LINK', msg);
-  } finally { current = null; }
+  }
   const ok = [...new Set(files)].filter((f) => fs.existsSync(f));
   ok.forEach((f) => logger.ok('TẢI LINK', `Đã tải: ${path.basename(f)} (${(fs.statSync(f).size / 1048576).toFixed(1)} MB)`));
+  try {
+    for (const [i, f] of ok.entries()) {
+      if (ctrl.signal.aborted) break;
+      const id = (path.basename(f).match(/\[([^\]]+)\]\.[^.]+$/) || [])[1];
+      const link = ok.length === 1 ? url : id && /youtu/i.test(url) ? `https://www.youtube.com/watch?v=${id}` : null;
+      if (link) await fetchExtras(f, link, ctrl.signal, (p) => onProgress && onProgress({ ...p, status: p.status + (ok.length > 1 ? ` (${i + 1}/${ok.length})` : '') }));
+    }
+  } finally { current = null; }
+  if (ctrl.signal.aborted) logger.warn('TẢI LINK', 'Đã dừng tải phụ đề / chat — video vẫn được giữ');
   return ok;
+}
+
+// Subtitles (original language) + live-chat replay + heatmap saved next to the video.
+// Failures here never fail the download.
+async function fetchExtras(file, url, signal, onProgress) {
+  const s = getSettings();
+  const remote = require('./remote.cjs');
+  const sidecar = require('./sidecar.cjs');
+  const stem = file.replace(/\.[^.\\/]+$/, '');
+  const base = path.basename(stem);
+  let inf;
+  try {
+    onProgress({ status: 'Đọc thông tin phụ đề / chat', pct: 100 });
+    inf = await remote.info(url, signal);
+    fs.writeFileSync(stem + '.meta.json', JSON.stringify({ id: inf.id, title: inf.title, url: inf.url, duration: inf.duration, heatmap: inf.heatmap, chapters: inf.chapters }));
+  } catch (e) { if (signal.aborted) return; logger.warn('TẢI LINK', 'Không đọc được thông tin phụ đề: ' + e.message); return; }
+  if (s.dlSubs !== false) {
+    const pick = remote.pickCaption(inf);
+    if (!pick) logger.info('TẢI LINK', `${base}: video không có phụ đề`);
+    else {
+      try {
+        onProgress({ status: 'Tải phụ đề', pct: 100 });
+        await ytRun(['--no-colors', '--no-warnings', '--no-playlist', '--skip-download', pick.auto ? '--write-auto-subs' : '--write-subs', '--sub-langs', pick.key,
+          '--sub-format', 'json3', '-o', stem + '.%(ext)s', inf.url], { signal });
+        const n = sidecar.subtitles(file)?.words.length || 0;
+        logger.ok('TẢI LINK', `Phụ đề ${pick.auto ? 'tự động' : 'chính thức'} "${pick.key}": ${n} từ`);
+      } catch (e) { if (signal.aborted) return; logger.warn('TẢI LINK', 'Không tải được phụ đề: ' + e.message); }
+    }
+  }
+  if (s.dlChat !== false && inf.hasChat) {
+    try {
+      onProgress({ status: 'Tải chat replay', pct: 0 });
+      let n = 0;
+      await ytRun(['--no-colors', '--no-warnings', '--no-playlist', '--newline', '--skip-download', '--write-subs', '--sub-langs', 'live_chat', '-o', stem + '.%(ext)s', inf.url], {
+        signal, onStdout: (t) => { const m = t.match(/frag(?:ment)? (\d+)/gi); if (m) { n = parseInt(m[m.length - 1].replace(/\D/g, ''), 10); onProgress({ status: `Tải chat replay · ${n} đoạn`, pct: 0 }); } },
+      });
+      onProgress({ status: 'Đọc chat replay', pct: 100 });
+      const msgs = await sidecar.chat(file);
+      logger.ok('TẢI LINK', `Chat replay: ${msgs?.length || 0} tin nhắn`);
+    } catch (e) { if (signal.aborted) return; logger.warn('TẢI LINK', 'Không tải được chat replay: ' + e.message); }
+  }
 }
 
 // Delete leftover fragments (video/audio streams not yet merged) of cancelled downloads.

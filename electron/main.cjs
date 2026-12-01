@@ -149,12 +149,36 @@ function registerIpc() {
     return true;
   });
   handle('job:cancel', () => pipeline.cancel());
-  handle('frame:grab', async (file) => {
-    const info = await render.probe(file);
-    const out = path.join(ensureDir(path.join(paths.cache, 'frames')), require('./lib/core.cjs').hashFile(file) + '.jpg');
-    if (!fs.existsSync(out)) await render.grabFrame(file, Math.min(info.duration * 0.3, 60), out);
-    return { frame: out, info };
+  const probeCache = new Map();
+  const probeOnce = async (file) => {
+    const key = file + '|' + fs.statSync(file).mtimeMs;
+    if (!probeCache.has(key)) probeCache.set(key, await render.probe(file));
+    return probeCache.get(key);
+  };
+  handle('frame:grab', async (file, t) => {
+    const info = await probeOnce(file);
+    const at = t == null ? Math.min(info.duration * 0.3, 60) : Math.max(0, Math.min(info.duration - 0.1, t));
+    const out = path.join(ensureDir(path.join(paths.cache, 'frames')), require('./lib/core.cjs').hashFile(file) + (t == null ? '' : '_' + at.toFixed(1)) + '.jpg');
+    if (!fs.existsSync(out)) await render.grabFrame(file, at, out);
+    return { frame: out, info, t: at };
   });
+  // Everything the manual editor needs about one local video: chat heat, subtitles, most-replayed.
+  handle('source:load', async (file) => {
+    const sidecar = require('./lib/sidecar.cjs');
+    const info = await probeOnce(file);
+    const msgs = await sidecar.chat(file).catch((e) => { logger.warn('CHAT', e.message); return null; });
+    const subs = sidecar.subtitles(file);
+    const meta = sidecar.meta(file);
+    const bucket = Math.max(2, Math.ceil(info.duration / 1500));
+    return {
+      info,
+      chat: msgs?.length ? { count: msgs.length, bucket, buckets: sidecar.chatBuckets(msgs, info.duration, bucket) } : null,
+      subs: subs ? { count: subs.words.length, source: subs.source, language: subs.language } : null,
+      heatmap: meta?.heatmap || [], chapters: meta?.chapters || [],
+    };
+  });
+  handle('source:chat', async (file, t0, t1, max) => require('./lib/sidecar.cjs').chatRange(await require('./lib/sidecar.cjs').chat(file), t0, t1, max || 40));
+  handle('source:subs', async (file, t0, t1) => (require('./lib/sidecar.cjs').subtitles(file)?.words || []).filter((w) => w.e > t0 && w.s < t1));
   handle('outputs:list', () => outputs.list());
   handle('outputs:get', (file) => outputs.getClip(file));
   handle('outputs:reexport', (file, patch) => outputs.reexport(file, patch, overlayProvider));

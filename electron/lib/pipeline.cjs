@@ -7,7 +7,21 @@ const render = require('./render.cjs');
 const whisper = require('./whisper.cjs');
 const gemini = require('./gemini.cjs');
 const remote = require('./remote.cjs');
+const sidecar = require('./sidecar.cjs');
 const { Tracker } = require('./progress.cjs');
+
+// The chat box (and its background in the overlay PNG) only shows on clips that have chat.
+const designFor = (design, chat) => (design.chat?.show && !chat?.length ? { ...design, chat: { ...design.chat, show: false } } : design);
+
+// Chat replay next to a local video → per-minute activity, AI hint, and the activity scorer for the fallback.
+async function chatContext(file) {
+  const msgs = await sidecar.chat(file).catch(() => null);
+  if (!msgs?.length) return { msgs: null, extra: '', activity: null };
+  const per = sidecar.chatBuckets(msgs, 0, 60);
+  const sp = remote.chatSpikes(per);
+  const activity = sp.spikes.length ? (a, b) => Math.max(0, ...per.slice(Math.floor(a / 60), Math.floor(b / 60) + 2)) / Math.max(1, sp.median) / 4 : null;
+  return { msgs, extra: sp.hint, activity, spikes: sp.spikes.length };
+}
 
 let overlayProvider = null; // (design, title, outPath) => Promise<path|null>
 function setOverlayProvider(fn) { overlayProvider = fn; }
@@ -55,6 +69,12 @@ async function transcribeCached(v, info, signal, T) {
     T.skip('audio', 'đã có cache'); T.done('stt', 'đã có cache');
     return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
   }
+  const side = sidecar.subtitles(v.file);
+  if (side) {
+    logger.ok('STT', `${v.name}: dùng phụ đề tải kèm (${side.source}, ${side.words.length} từ) — bỏ qua bước nhận diện`);
+    T.skip('audio', 'có phụ đề'); T.done('stt', 'phụ đề tải kèm');
+    return side;
+  }
   if (!info.hasAudio) { T.skip('audio'); T.skip('stt', 'không có âm thanh'); return { language: 'auto', words: [] }; }
   const st = whisper.status();
   const work = ensureDir(path.join(paths.tmp, 'stt-' + h));
@@ -97,12 +117,20 @@ async function processVideo(v, opts, renderLock, signal) {
   T.done('probe');
   logger.info('VIDEO', `${v.name}: ${info.width}x${info.height}, ${info.duration.toFixed(1)}s${info.hasAudio ? '' : ' (không có âm thanh)'}`);
   const tr = await transcribeCached(v, info, signal, T);
+  const cc = await chatContext(v.file);
+  if (cc.msgs) logger.ok('CHAT', `${v.name}: ${cc.msgs.length} tin nhắn chat, ${cc.spikes} đỉnh hype → gửi kèm cho AI`);
+  let extra = cc.extra;
+  const meta = sidecar.meta(v.file);
+  if (!extra && meta?.heatmap?.length) {
+    const top = [...meta.heatmap].sort((a, b) => b.v - a.v).slice(0, 10);
+    extra = `YOUTUBE "MOST REPLAYED" PEAKS (viewers rewatched these the most):\n` + top.map((h) => `- ${Math.round(h.s)}s-${Math.round(h.e)}s (intensity ${h.v.toFixed(2)})`).join('\n');
+  }
 
   let clips;
   if (gemini.hasKey() && tr.words.length) {
     T.estimate('ai', aiSeconds(tr.words.length), 'Gemini đang đọc lời thoại');
     try {
-      clips = await gemini.analyze({ words: tr.words, duration: info.duration, language: tr.language, cut, videoName: v.name, signal });
+      clips = await gemini.analyze({ words: tr.words, duration: info.duration, language: tr.language, cut, videoName: v.name, extra, signal });
       logger.ok('AI', `${v.name}: Gemini chọn ${clips.length} đoạn`);
     } catch (e) {
       if (signal.aborted) throw e;
@@ -113,7 +141,7 @@ async function processVideo(v, opts, renderLock, signal) {
     if (!gemini.hasKey()) logger.warn('AI', 'Chưa có Gemini key → dùng thuật toán chọn đoạn dự phòng');
   }
   if (!clips || !clips.length) {
-    clips = tr.words.length ? gemini.heuristicClips({ words: tr.words, duration: info.duration, cut })
+    clips = tr.words.length ? gemini.heuristicClips({ words: tr.words, duration: info.duration, cut, activity: cc.activity })
       : [{ title: v.name, caption: '', hashtags: ['#shorts'], score: 60, emotion: 'calm', segments: [{ start: 0, end: Math.min(info.duration, 45) }] }];
   }
   clips = clips.map((c) => ({ ...c, segments: snapSegments(c.segments || [], tr.words, info.duration) })).filter((c) => c.segments.length);
@@ -137,9 +165,10 @@ async function processVideo(v, opts, renderLock, signal) {
       id, source: v.file, sourceName: path.basename(v.file), sourceInfo: info, group: path.basename(groupDir),
       segments: c.segments, duration, title, caption: c.caption || '', hashtags: c.hashtags || [], score: c.score ?? 0,
       emotion: c.emotion || 'excited', reason: c.reason || '', language: tr.language,
-      words: render.mapWords(tr.words, c.segments), design, file, createdAt: stamp,
+      words: render.mapWords(tr.words, c.segments), chat: sidecar.mapChat(cc.msgs, c.segments), file, createdAt: stamp,
     };
-    const overlay = overlayProvider ? await overlayProvider(design, title, path.join(paths.tmp, id + '-overlay.png')) : null;
+    spec.design = designFor(design, spec.chat);
+    const overlay = overlayProvider ? await overlayProvider(spec.design, title, path.join(paths.tmp, id + '-overlay.png')) : null;
     await render.renderClip(spec, { overlayPng: overlay, signal, onProgress: (p) => { pcts[i] = p; upd(); } });
     if (overlay) try { fs.unlinkSync(overlay); } catch {}
     fs.writeFileSync(file.replace(/\.mp4$/i, '.json'), JSON.stringify(spec, null, 2));
@@ -147,6 +176,77 @@ async function processVideo(v, opts, renderLock, signal) {
     logger.ok('XUẤT', `[${v.done}/${clips.length}] ${path.basename(file)} — ${duration.toFixed(1)}s, ${spec.encoder}, ${spec.renderSec.toFixed(1)}s`);
   })));
   T.done('render', `${clips.length} clip`);
+  T.finish();
+  v.stage = 'Hoàn tất'; emit(true);
+}
+
+// Manual mode: the user marked the cuts on the timeline. Words come from the downloaded subtitles,
+// else Whisper on just those parts.
+async function processManual(v, opts, renderLock, signal) {
+  const { design, outputDir } = opts;
+  const cuts = (opts.manual.clips || []).filter((c) => c.end - c.start >= 1);
+  if (!cuts.length) throw new Error('Chưa có đoạn cắt nào');
+  const T = new Tracker(v, emit, [['probe', 'Đọc video', 3], ['stt', 'Lời thoại', 30], ['render', 'Xuất video', 67]]);
+  trackers.set(v, T);
+  T.begin('probe');
+  const info = await render.probe(v.file);
+  const cc = await chatContext(v.file);
+  T.done('probe');
+  const side = sidecar.subtitles(v.file);
+  const stt = whisper.status();
+  const wordsOf = [];
+  if (side) { cuts.forEach((c, i) => { wordsOf[i] = render.mapWords(side.words, [c]); }); T.done('stt', 'phụ đề tải kèm'); }
+  else if (stt.ready && info.hasAudio) {
+    const h = hashFile(v.file);
+    const pr = cuts.map(() => 0);
+    const upd = () => T.set('stt', avg(pr), `${pr.filter((x) => x >= 100).length}/${cuts.length} đoạn`);
+    T.begin('stt');
+    for (const [i, c] of cuts.entries()) {
+      const cache = path.join(paths.cache, `${h}_${c.start.toFixed(2)}-${c.end.toFixed(2)}.words.json`);
+      let ws = null;
+      if (fs.existsSync(cache)) ws = JSON.parse(fs.readFileSync(cache, 'utf8'));
+      else {
+        const wav = path.join(paths.tmp, `${h}_${i}.wav`);
+        try {
+          await render.extractAudio(v.file, wav, { signal, ss: c.start, t: c.end - c.start });
+          ws = (await sttLock(() => whisper.transcribe(wav, { signal, onProgress: (x) => { pr[i] = Math.min(99, x); upd(); } }))).words;
+          fs.writeFileSync(cache, JSON.stringify(ws));
+        } catch (e) { if (signal.aborted) throw e; logger.warn('STT', 'Whisper lỗi trên đoạn: ' + e.message); }
+        for (const x of [wav, wav.replace(/\.wav$/, '.json')]) try { fs.unlinkSync(x); } catch {}
+      }
+      wordsOf[i] = (ws || []).filter((w) => w.e > 0 && w.s < c.end - c.start).map((w) => ({ ...w, e: Math.min(w.e, c.end - c.start) }));
+      pr[i] = 100; upd();
+    }
+    T.done('stt', `${cuts.length} đoạn`);
+  } else { T.skip('stt', 'không có phụ đề'); if (design.sub?.show !== false) logger.warn('STT', 'Không có phụ đề tải kèm và chưa có model Whisper → clip sẽ không có phụ đề'); }
+
+  const groupDir = ensureDir(path.join(outputDir, safeName(path.parse(v.file).name, 80)));
+  v.total = cuts.length; v.done = 0;
+  const stamp = new Date().toISOString();
+  const pcts = cuts.map(() => 0);
+  const upd = () => T.set('render', avg(pcts), `${v.done}/${cuts.length} clip`);
+  upd();
+  await Promise.all(cuts.map((c, i) => renderLock(async () => {
+    if (signal.aborted) throw new Error('Đã hủy');
+    const id = crypto.randomBytes(6).toString('hex');
+    const segments = [{ start: +c.start.toFixed(3), end: +c.end.toFixed(3) }];
+    const title = (c.title || '').trim() || design.title?.text || '';
+    const file = path.join(groupDir, `${String(i + 1).padStart(3, '0')}_${safeName(title || 'clip', 50)}_${id.slice(0, 4)}.mp4`);
+    const spec = {
+      id, source: v.file, sourceName: path.basename(v.file), sourceInfo: info, group: path.basename(groupDir),
+      segments, duration: c.end - c.start, title, caption: '', hashtags: ['#shorts'], score: 0, emotion: 'excited', reason: 'Tự chỉnh',
+      language: side?.language || '', words: wordsOf[i] || [], chat: sidecar.mapChat(cc.msgs, segments), file, createdAt: stamp,
+    };
+    spec.design = designFor(design, spec.chat);
+    const overlay = overlayProvider ? await overlayProvider(spec.design, title, path.join(paths.tmp, id + '-overlay.png')) : null;
+    await render.renderClip(spec, { overlayPng: overlay, signal, onProgress: (p) => { pcts[i] = p; upd(); } });
+    if (overlay) try { fs.unlinkSync(overlay); } catch {}
+    delete spec.sourceInfo;
+    fs.writeFileSync(file.replace(/\.mp4$/i, '.json'), JSON.stringify(spec, null, 2));
+    pcts[i] = 100; v.done++; upd();
+    logger.ok('XUẤT', `[${v.done}/${cuts.length}] ${path.basename(file)} — ${hms(c.start)} → ${hms(c.end)}, ${spec.encoder}, ${spec.renderSec.toFixed(1)}s`);
+  })));
+  T.done('render', `${cuts.length} clip`);
   T.finish();
   v.stage = 'Hoàn tất'; emit(true);
 }
@@ -303,6 +403,7 @@ async function processRemote(v, opts, renderLock, signal) {
 
 async function start(opts) {
   if (current?.running) throw new Error('Đang có tiến trình chạy');
+  if (opts.manual) opts = { ...opts, files: [opts.manual.file], cut: { ...(opts.cut || {}), mode: 'manual' } };
   const threads = Math.max(1, Number(opts.cut.threads) || 2);
   const ctrl = new AbortController();
   current = {
@@ -315,7 +416,7 @@ async function start(opts) {
   logger.info('BẮT ĐẦU', `${current.videos.length} video · ${threads} luồng · Kiểu cắt: ${opts.cut.mode} · Lưu: ${opts.outputDir}`);
   ensureDir(opts.outputDir);
   await Promise.all(current.videos.map((v) => videoLock(async () => {
-    try { await (isUrl(v.file) ? processRemote : processVideo)(v, opts, renderLock, ctrl.signal); }
+    try { await (opts.manual ? processManual : isUrl(v.file) ? processRemote : processVideo)(v, opts, renderLock, ctrl.signal); }
     catch (e) {
       trackers.get(v)?.stop();
       v.error = e.message; v.stage = ctrl.signal.aborted ? 'Đã hủy' : 'Lỗi';

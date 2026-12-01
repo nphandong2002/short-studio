@@ -147,4 +147,75 @@ ${ev.join('\n')}
 `;
 }
 
-module.exports = { build, groupLines, EMOTION_STYLE };
+// ---------- live chat box ----------
+// Geometry + wrapping shared with the preview (src/lib/design.js chatLayout) so both look the same.
+function chatLayout(ch) {
+  const size = ch.size || 34;
+  const box = { x: (W * (ch.x ?? 5)) / 100, y: (H * (ch.y ?? 52)) / 100, w: (W * (ch.w ?? 62)) / 100, h: (H * (ch.h ?? 22)) / 100 };
+  const pad = Math.round(size * 0.55);
+  const lh = size * 1.28;
+  const maxChars = Math.max(8, Math.floor((box.w - pad * 2) / (size * 0.5)));
+  return { size, box, pad, lh, maxChars, rows: Math.max(1, Math.floor((box.h - pad * 2) / lh)) };
+}
+function wrapChat(msg, maxChars) {
+  const name = String(msg.a || '').slice(0, 20);
+  const words = ((name ? name + ': ' : '') + msg.m).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (let w of words) {
+    while (w.length > maxChars) { if (cur) { lines.push(cur); cur = ''; } lines.push(w.slice(0, maxChars)); w = w.slice(maxChars); }
+    const t = cur ? cur + ' ' + w : w;
+    if (t.length <= maxChars) cur = t; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > 2) { lines.length = 2; lines[1] = lines[1].slice(0, maxChars - 1) + '…'; }
+  return { name, lines };
+}
+
+function buildChat(msgs, ch, duration) {
+  const L = chatLayout(ch);
+  const font = ch.font || 'Segoe UI';
+  const x = Math.round(L.box.x + L.pad), y = Math.round(L.box.y + L.box.h - L.pad);
+  const fmt = (msg) => {
+    const { name, lines } = wrapChat(msg, L.maxChars);
+    return lines.map((ln, i) => {
+      if (i === 0 && name && ln.startsWith(name + ':')) {
+        return `{\\c${c(msg.p ? '#FFB020' : ch.nameColor || '#FFD400')}\\b1}${esc(name)}:{\\c${c(ch.color || '#FFFFFF')}\\b0}${esc(ln.slice(name.length + 1))}`;
+      }
+      return esc(ln);
+    });
+  };
+  const ev = [];
+  const shown = []; // formatted lines currently on screen
+  const list = msgs.filter((m) => m.t < duration).sort((a, b) => a.t - b.t);
+  // Messages arriving within 0.25s of each other share one event (busy chats would otherwise
+  // produce thousands of tiny events).
+  let segStart = list.length ? list[0].t : 0;
+  for (let i = 0; i < list.length; i++) {
+    shown.push(...fmt(list[i]));
+    if (shown.length > L.rows) shown.splice(0, shown.length - L.rows);
+    const next = list[i + 1];
+    if (next && next.t - segStart < 0.25) continue;
+    const e = next ? next.t : duration;
+    if (e - segStart > 0.001) ev.push(`Dialogue: 0,${ts(segStart)},${ts(e)},Chat,,0,0,0,,{\\an1\\pos(${x},${y})}${shown.join('\\N')}`);
+    segStart = e;
+  }
+  return `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${W}
+PlayResY: ${H}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Chat,${font},${L.size},${assColor(ch.color || '#FFFFFF')},${assColor('#FFFFFF')},${assColor('#000000')},${assColor('#000000', 0.5)},0,0,0,0,100,100,0,0,1,${ch.outline ? 2 : 0},${ch.outline ? 0 : 1},1,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+${ev.join('\n')}
+`;
+}
+
+module.exports = { build, buildChat, chatLayout, wrapChat, groupLines, EMOTION_STYLE };

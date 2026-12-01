@@ -84,15 +84,25 @@ export default function App() {
     return () => clearTimeout(t);
   }, [design]);
 
-  // preview frame from first selected video
+  // preview frame: the manual editor's playhead if any, else the first selected video
+  const [focus, setFocus] = useState(null); // {file, t} from the manual editor
+  const [focusChat, setFocusChat] = useState(null);
+  const [focusSub, setFocusSub] = useState('');
   const firstLocal = files.find((f) => !/^https?:/.test(f));
   useEffect(() => {
-    if (!firstLocal) { setFrame(null); return; }
-    window.api.grabFrame(firstLocal).then(setFrame).catch(() => setFrame(null));
-  }, [firstLocal]);
+    let alive = true;
+    const f = focus?.file || firstLocal;
+    if (!f) { setFrame(null); setFocusChat(null); setFocusSub(''); return; }
+    window.api.grabFrame(f, focus ? focus.t : undefined).then((r) => alive && setFrame(r)).catch(() => {});
+    if (focus) {
+      window.api.sourceChat(focus.file, focus.t - 90, focus.t, 30).then((m) => alive && setFocusChat(m?.length ? m : null)).catch(() => {});
+      window.api.sourceSubs(focus.file, focus.t - 0.5, focus.t + 6).then((w) => alive && setFocusSub(w.slice(0, 12).map((x) => x.w).join(' '))).catch(() => {});
+    } else { setFocusChat(null); setFocusSub(''); }
+    return () => { alive = false; };
+  }, [firstLocal, focus?.file, focus?.t]);
 
   // automated UI checks (SS_SHOT) can load files into the list
-  if (window.api?.testMode) window.__ss = { setFiles };
+  if (window.api?.testMode) window.__ss = { setFiles, setDesign, setView };
 
   const recheck = async () => setSystem(await window.api.checkSystem(true));
 
@@ -134,7 +144,7 @@ export default function App() {
 
         <main className="main">
           <div className="content">
-            {view === 'create' && <CreateView settings={settings} saveSettings={saveSettings} design={design} setDesign={setDesign} files={files} setFiles={setFiles} linkMeta={linkMeta} setLinkMeta={setLinkMeta} job={job} toast={toast} />}
+            {view === 'create' && <CreateView settings={settings} saveSettings={saveSettings} design={design} setDesign={setDesign} files={files} setFiles={setFiles} linkMeta={linkMeta} setLinkMeta={setLinkMeta} job={job} toast={toast} frame={frame} onFocus={setFocus} />}
             {view === 'gemini' && <GeminiView settings={settings} saveSettings={saveSettings} toast={toast} recheck={recheck} />}
             {view === 'output' && <OutputView toast={toast} refreshKey={outKey} />}
             {view === 'settings' && <SettingsView settings={settings} saveSettings={saveSettings} system={system} setSystem={setSystem} toast={toast} />}
@@ -142,7 +152,7 @@ export default function App() {
           {logOpen && <LogPanel logs={logs} onClear={() => setLogs([])} toast={toast} />}
         </main>
 
-        {view === 'create' && <Preview design={design} setDesign={setDesign} frame={frame?.frame} info={frame?.info} />}
+        {view === 'create' && <Preview design={design} setDesign={setDesign} frame={frame?.frame} info={frame?.info} chat={focusChat} subText={focusSub} />}
       </div>
 
       <footer className="statusbar">

@@ -4,13 +4,18 @@
 export const W = 1080, H = 1920;
 
 export const DEFAULT_DESIGN = {
-  layout: { mode: 'blur', videoY: 50, videoScale: 100, zoom: 100, blur: 20, dim: 35, cropX: 50, bgColor: '#000000' },
+  layout: { mode: 'blur', videoY: 50, videoScale: 100, zoom: 100, blur: 20, dim: 35, cropX: 50, cropY: 50, bgColor: '#000000',
+    // "game" mode: camera region of the source (fractions) shown on top (split) or as a floating box (pip)
+    cam: { x: 0.7, y: 0.05, w: 0.28, h: 0.3 }, camAr: 0, camLayout: 'split', camSplit: 40, camPos: 'top',
+    pipX: 74, pipY: 16, pipW: 42, camShape: 'rect', camBorder: true, camBorderColor: '#FFFFFF' },
   title: { show: true, aiWrite: true, upper: false, text: 'Tiêu đề hook thu hút sẽ nằm ở đây', font: 'Segoe UI', size: 56, bold: true,
     color: '#111111', outline: false, outlineColor: '#000000', outlineWidth: 2, box: true, boxColor: '#FFFFFF', boxOpacity: 100, radius: 18,
     width: 80, scale: 100, x: 50, y: 18 },
   sub: { show: true, upper: false, style: 'hormozi', font: 'Segoe UI', size: 58, wordsPerLine: 4, color: '#FFFFFF', accent: '#FFD400', outline: '#000000', outlineWidth: 4, y: 72 },
   audio: { volume: 100, bgm: '', bgmVolume: 15, fadeIn: true, fadeOut: true },
   logo: { show: true, path: '', x: 86, y: 6, size: 16, opacity: 90 },
+  chat: { show: false, x: 5, y: 50, w: 62, h: 20, size: 40, font: 'Segoe UI', color: '#FFFFFF', nameColor: '#FFD400', outline: false,
+    bg: '#000000', bgOpacity: 45, radius: 18 },
 };
 
 export const FONTS = ['Segoe UI', 'Segoe UI Black', 'Arial', 'Arial Black', 'Tahoma', 'Verdana', 'Bahnschrift', 'Calibri', 'Cambria', 'Times New Roman', 'Georgia', 'Trebuchet MS', 'Impact'];
@@ -34,6 +39,7 @@ export const FRAME_MODES = [
   { id: 'blur', name: 'Nền mờ 16:9' },
   { id: 'full', name: 'Full dọc 9:16' },
   { id: 'black', name: 'Nền màu trơn' },
+  { id: 'game', name: 'Camera + Game' },
 ];
 
 export const CUT_MODES = [
@@ -102,6 +108,8 @@ export function applyTemplate(base, tpl) {
   d.title.text = base.title.text;
   d.logo = { ...base.logo };
   d.audio = { ...base.audio };
+  d.chat = { ...base.chat };
+  d.layout.cam = { ...base.layout.cam }; d.layout.camAr = base.layout.camAr;
   for (const k of ['layout', 'title', 'sub']) Object.assign(d[k], o[k] || {});
   return d;
 }
@@ -183,6 +191,28 @@ export function drawOverlay(ctx, design, title, logoImg) {
     });
     bbox = { x: L.cx - L.wrapW / 2, y: L.top, w: L.wrapW, h: L.boxH };
   }
+  const ch = design.chat;
+  let chatBox = null;
+  if (ch?.show) {
+    const C = chatLayout(ch);
+    if ((ch.bgOpacity ?? 0) > 0) {
+      ctx.fillStyle = hexA(ch.bg || '#000000', (ch.bgOpacity ?? 45) / 100);
+      ctx.beginPath();
+      ctx.roundRect(C.box.x, C.box.y, C.box.w, C.box.h, Math.min(ch.radius ?? 18, C.box.h / 2));
+      ctx.fill();
+    }
+    chatBox = C.box;
+  }
+  const L = design.layout;
+  if (L?.mode === 'game' && L.camLayout === 'pip' && L.camBorder) {
+    const g = camGeometry(L);
+    ctx.strokeStyle = L.camBorderColor || '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    if (g.circle) ctx.arc(g.x + g.w / 2, g.y + g.h / 2, g.w / 2 - 2, 0, Math.PI * 2);
+    else ctx.rect(g.x - 2, g.y - 2, g.w + 4, g.h + 4);
+    ctx.stroke();
+  }
   let logoBox = null;
   const lg = design.logo;
   if (lg?.show && logoImg && logoImg.naturalWidth) {
@@ -194,8 +224,52 @@ export function drawOverlay(ctx, design, title, logoImg) {
     ctx.globalAlpha = 1;
     logoBox = { x, y, w, h };
   }
-  return { bbox, logoBox };
+  return { bbox, logoBox, chatBox };
 }
+
+// ---- shared with electron/lib/render.cjs + ass.cjs (keep in sync) ----
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+export function camGeometry(L, info) {
+  const r = { x: 0.7, y: 0.05, w: 0.28, h: 0.3, ...(L.cam || {}) };
+  const ar = L.camAr || ((r.h * (info?.height || 1080)) / (r.w * (info?.width || 1920)));
+  if ((L.camLayout || 'split') === 'split') {
+    const camH = even(1920 * (L.camSplit ?? 40) / 100);
+    return { region: r, split: true, camH, gameH: 1920 - camH, camBottom: L.camPos === 'bottom' };
+  }
+  const circle = L.camShape === 'circle';
+  const w = even(1080 * (L.pipW ?? 38) / 100);
+  const h = circle ? w : even(w * ar);
+  const x = Math.round(1080 * (L.pipX ?? 75) / 100 - w / 2), y = Math.round(1920 * (L.pipY ?? 15) / 100 - h / 2);
+  return { region: r, split: false, circle, w, h, x, y };
+}
+export function chatLayout(ch) {
+  const size = ch.size || 34;
+  const box = { x: (W * (ch.x ?? 5)) / 100, y: (H * (ch.y ?? 52)) / 100, w: (W * (ch.w ?? 62)) / 100, h: (H * (ch.h ?? 22)) / 100 };
+  const pad = Math.round(size * 0.55);
+  const lh = size * 1.28;
+  const maxChars = Math.max(8, Math.floor((box.w - pad * 2) / (size * 0.5)));
+  return { size, box, pad, lh, maxChars, rows: Math.max(1, Math.floor((box.h - pad * 2) / lh)) };
+}
+export function wrapChat(msg, maxChars) {
+  const name = String(msg.a || '').slice(0, 20);
+  const words = ((name ? name + ': ' : '') + msg.m).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (let w of words) {
+    while (w.length > maxChars) { if (cur) { lines.push(cur); cur = ''; } lines.push(w.slice(0, maxChars)); w = w.slice(maxChars); }
+    const t = cur ? cur + ' ' + w : w;
+    if (t.length <= maxChars) cur = t; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > 2) { lines.length = 2; lines[1] = lines[1].slice(0, maxChars - 1) + '…'; }
+  return { name, lines };
+}
+export const SAMPLE_CHAT = [
+  { a: 'NhaThanh2569', m: 'đến 8tr' }, { a: 'Thesword33', m: '???' }, { a: 'giango4285', m: '🤣🤣🤣' },
+  { a: 'heulkhongsuy', m: 'bằng lương stream' }, { a: 'trbnhi_luxubu', m: 'lương 7 8 tr' }, { a: 'hanpil0ltd', m: 'clm' },
+  { a: 'inhucho581', m: '🔥🔥🔥' }, { a: 'Stormus_MinhDuy', m: 'lại 7tr' }, { a: 'TuongNguyennnn', m: 'ít hơn bây giờ 5 lớp thôi hả' },
+  { a: 'phantuan8427', m: 'lương = bg' }, { a: 'HieuPham', m: 'thì ra lương 7tr từ đấy' }, { a: 'misterbeagaming', m: 'huyền thoại lương 7tr' },
+];
 
 const imgCache = new Map();
 export function loadImage(path) {

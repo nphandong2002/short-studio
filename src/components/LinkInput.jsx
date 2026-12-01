@@ -17,7 +17,7 @@ export default function LinkInput({ settings, saveSettings, onFiles, onRemote, d
   const [rows, setRows] = useState([]); // {url, status, pct, speed, size, error, done}
   const busy = rows.some((r) => !r.done && !r.error);
   const quality = settings.linkQuality || '1080';
-  const mode = settings.linkMode || 'analyze';
+  const mode = settings.linkMode || 'download';
 
   useEffect(() => window.api.on('url:progress', (p) => {
     setRows((rs) => rs.map((r) => (r.url === p.url && !r.done ? { ...r, ...p } : r)));
@@ -69,17 +69,25 @@ export default function LinkInput({ settings, saveSettings, onFiles, onRemote, d
             placeholder="Dán link YouTube / TikTok / Facebook / Instagram (video hoặc playlist, nhiều link cách nhau dấu cách)" />
         </div>
         <div className="seg link-mode">
-          <button className={mode === 'analyze' ? 'on' : ''} onClick={() => saveSettings({ linkMode: 'analyze' })} title="AI đọc phụ đề / xem qua link, chỉ tải các đoạn được chọn">Phân tích từ link</button>
-          <button className={mode === 'download' ? 'on' : ''} onClick={() => saveSettings({ linkMode: 'download' })} title="Tải nguyên video về máy trước">Tải cả video</button>
+          <button className={mode === 'download' ? 'on' : ''} onClick={() => saveSettings({ linkMode: 'download' })} title="Tải nguyên video về máy (kèm phụ đề + chat) — dùng được cả Tự chỉnh và AI">Tải cả video</button>
+          <button className={mode === 'analyze' ? 'on' : ''} onClick={() => saveSettings({ linkMode: 'analyze' })} title="Chỉ cho AI tự cắt: AI đọc phụ đề qua link, chỉ tải các đoạn được chọn">AI cắt qua link</button>
         </div>
         <Select value={quality} onChange={(v) => saveSettings({ linkQuality: v })} options={QUALITIES} style={{ width: 120 }} />
         {busy && mode === 'download'
           ? <Btn icon="stop" variant="danger-ghost" onClick={stop}>Dừng tải</Btn>
           : <Btn icon={mode === 'analyze' ? 'plus' : 'download'} variant="primary" onClick={start} disabled={disabled || busy || !text.trim()}>{mode === 'analyze' ? 'Thêm link' : 'Tải về'}</Btn>}
       </div>
+      {mode === 'download' && (
+        <div className="row gap16 link-opts">
+          <span className="muted small">Tải video về máy rồi tự cắt trên timeline hoặc để AI cắt. Phụ đề và chat replay được lưu cạnh file video.</span>
+          <div className="grow" />
+          <Toggle checked={settings.dlSubs !== false} onChange={(v) => saveSettings({ dlSubs: v })} label="Kèm phụ đề" />
+          <Toggle checked={settings.dlChat !== false} onChange={(v) => saveSettings({ dlChat: v })} label="Kèm chat replay (stream)" />
+        </div>
+      )}
       {mode === 'analyze' && (
         <div className="row gap16 link-opts">
-          <span className="muted small">AI đọc phụ đề YouTube (hoặc Gemini xem trực tiếp nếu không có phụ đề) → chỉ tải đúng các đoạn được chọn. Hợp với stream dài nhiều giờ.</span>
+          <span className="muted small">Chỉ dùng với "AI tự cắt": AI đọc phụ đề YouTube (hoặc Gemini xem qua link) → chỉ tải đúng các đoạn được chọn. Hợp với stream dài nhiều giờ.</span>
           <div className="grow" />
           <Toggle checked={!!settings.useChat} onChange={(v) => saveSettings({ useChat: v })} label="Dùng chat replay của stream (chậm hơn)" />
         </div>

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import LinkInput from '../components/LinkInput.jsx';
+import ManualEditor from '../components/ManualEditor.jsx';
+import { CamPicker } from '../components/Preview.jsx';
 import { JobSummary, VideoProgress } from '../components/JobProgress.jsx';
 import { Select, Field, Toggle, Slider, ColorBtn, Btn, Modal } from '../components/ui.jsx';
 import {
@@ -10,7 +12,7 @@ import {
 
 const TABS = [
   { id: 'tpl', name: 'Kho mẫu' }, { id: 'frame', name: 'Khung hình' }, { id: 'title', name: 'Tiêu đề' },
-  { id: 'sub', name: 'Phụ đề' }, { id: 'audio', name: 'Âm thanh' }, { id: 'logo', name: 'Logo' },
+  { id: 'sub', name: 'Phụ đề' }, { id: 'chat', name: 'Khung chat' }, { id: 'audio', name: 'Âm thanh' }, { id: 'logo', name: 'Logo' },
 ];
 
 function TplIcon({ tpl }) {
@@ -26,7 +28,16 @@ function TplIcon({ tpl }) {
   );
 }
 
-export default function CreateView({ settings, saveSettings, design, setDesign, files, setFiles, linkMeta, setLinkMeta, job, toast }) {
+const MODE_DESC = {
+  blur: 'Video gốc ở giữa, nền là chính video làm mờ',
+  full: 'Lấp đầy màn hình dọc · zoom + kéo để cận mặt (Short podcast)',
+  black: 'Video ở giữa trên nền màu trơn',
+  game: 'Webcam streamer + màn hình game (chia đôi hoặc khung nổi)',
+};
+
+export default function CreateView({ settings, saveSettings, design, setDesign, files, setFiles, linkMeta, setLinkMeta, job, toast, frame, onFocus }) {
+  const [camOpen, setCamOpen] = useState(false);
+  const editMode = settings.editMode || 'manual';
   const [tab, setTab] = useState('tpl');
   const [cat, setCat] = useState('all');
   const [frameFilter, setFrameFilter] = useState('all');
@@ -38,7 +49,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
   const running = job?.running;
   const setCut = (p) => saveSettings({ cut: { ...cut, ...p } });
   const set = (part, patch) => setDesign((d) => ({ ...d, [part]: { ...d[part], ...patch } }));
-  const T = design.title, S = design.sub, L = design.layout, A = design.audio, G = design.logo;
+  const T = design.title, S = design.sub, L = design.layout, A = design.audio, G = design.logo, C = design.chat;
 
   const addFiles = async (list) => {
     const ok = await window.api.filterVideos(list);
@@ -91,8 +102,8 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
       <section className="card">
         <div className="card-head">
           <div>
-            <h3>1. Video đầu vào &amp; Cài đặt cắt AI</h3>
-            <p>Dán link YouTube / TikTok, chọn 1 video hoặc hàng loạt nhiều video / cả thư mục chạy song song</p>
+            <h3>1. Video nguồn</h3>
+            <p>Dán link YouTube / TikTok để tải video (kèm phụ đề + chat replay), hoặc chọn video dài có sẵn trên máy</p>
           </div>
           <div className="row gap8">
             <Btn icon="plus" onClick={pickVideos} disabled={running}>Chọn video</Btn>
@@ -138,30 +149,55 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
             </div>
           )}
 
-          <div className="grid5" style={{ marginTop: 18 }}>
-            <Field label="Kiểu cắt AI"><Select value={cut.mode} onChange={(v) => setCut({ mode: v })} options={CUT_MODES} /></Field>
-            <Field label="Độ dài clip"><Select value={cut.length} onChange={(v) => setCut({ length: v })} options={LENGTHS} /></Field>
-            <Field label="Số clip / video"><Select value={cut.count} onChange={(v) => setCut({ count: v })} options={COUNTS} /></Field>
-            <Field label="Ngôn ngữ tiêu đề"><Select value={cut.titleLang} onChange={(v) => setCut({ titleLang: v })} options={LANGS} /></Field>
-            <Field label="Luồng chạy"><Select value={cut.threads} onChange={(v) => setCut({ threads: Number(v) })} options={THREADS} /></Field>
-          </div>
-          <div className="divider" />
-          <Field label="Thư mục lưu kết quả (.mp4)">
-            <div className="row gap8">
-              <input className="input grow" value={settings.outputDir} readOnly onClick={() => window.api.openPath(settings.outputDir)} title="Bấm để mở thư mục" />
-              <Btn onClick={changeOut} disabled={running}>Đổi</Btn>
-              <Btn icon={running ? 'stop' : 'play'} variant={running ? 'danger' : 'primary'} className="start-btn" onClick={start} disabled={!running && !files.length}>
-                {running ? 'Dừng xử lý' : 'Bắt đầu tạo Short'}
-              </Btn>
-            </div>
-          </Field>
         </div>
       </section>
 
       {/* -------- Section 2 -------- */}
       <section className="card">
         <div className="card-head">
-          <h3>2. Giao diện 9:16 &amp; Mẫu Viral</h3>
+          <div>
+            <h3>2. Cắt video</h3>
+            <p>{editMode === 'manual' ? 'Tự chọn đoạn trên timeline — chỗ chat sôi động được tô cam/đỏ' : 'AI đọc lời thoại + chat replay rồi tự chọn các đoạn hay nhất (chạy hàng loạt)'}</p>
+          </div>
+          <div className="seg">
+            <button className={editMode === 'manual' ? 'on' : ''} onClick={() => saveSettings({ editMode: 'manual' })}>Tự chỉnh</button>
+            <button className={editMode === 'ai' ? 'on' : ''} onClick={() => saveSettings({ editMode: 'ai' })}>AI tự cắt</button>
+          </div>
+        </div>
+        <div className="card-body">
+          <Field label="Thư mục lưu kết quả (.mp4)">
+            <div className="row gap8">
+              <input className="input grow" value={settings.outputDir} readOnly onClick={() => window.api.openPath(settings.outputDir)} title="Bấm để mở thư mục" />
+              <Btn onClick={changeOut} disabled={running}>Đổi</Btn>
+            </div>
+          </Field>
+          <div className="divider" />
+          {editMode === 'manual' ? (
+            <ManualEditor files={files} settings={settings} design={design} job={job} toast={toast} onFocus={onFocus} />
+          ) : (
+            <>
+              <div className="grid5">
+                <Field label="Kiểu cắt AI"><Select value={cut.mode} onChange={(v) => setCut({ mode: v })} options={CUT_MODES} /></Field>
+                <Field label="Độ dài clip"><Select value={cut.length} onChange={(v) => setCut({ length: v })} options={LENGTHS} /></Field>
+                <Field label="Số clip / video"><Select value={cut.count} onChange={(v) => setCut({ count: v })} options={COUNTS} /></Field>
+                <Field label="Ngôn ngữ tiêu đề"><Select value={cut.titleLang} onChange={(v) => setCut({ titleLang: v })} options={LANGS} /></Field>
+                <Field label="Luồng chạy"><Select value={cut.threads} onChange={(v) => setCut({ threads: Number(v) })} options={THREADS} /></Field>
+              </div>
+              <div className="row between gap16" style={{ marginTop: 16 }}>
+                <span className="muted small">Video có phụ đề tải kèm sẽ bỏ qua bước nhận diện lời thoại · có chat replay thì AI ưu tiên đoạn chat bùng nổ</span>
+                <Btn icon={running ? 'stop' : 'play'} variant={running ? 'danger' : 'primary'} className="start-btn" onClick={start} disabled={!running && !files.length}>
+                  {running ? 'Dừng xử lý' : `AI tạo Short (${files.length} video)`}
+                </Btn>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* -------- Section 3 -------- */}
+      <section className="card">
+        <div className="card-head">
+          <h3>3. Giao diện 9:16 &amp; Mẫu Viral</h3>
           <div className="seg">
             {TABS.map((t) => (
               <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
@@ -209,19 +245,51 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
                   <button key={m.id} className={'mode-card' + (L.mode === m.id ? ' on' : '')} onClick={() => set('layout', { mode: m.id })}>
                     <div className={'tpl-icon big ' + m.id}>{m.id !== 'full' && <i className="ti-video" />}</div>
                     <b>{m.name}</b>
-                    <span>{m.id === 'blur' ? 'Video gốc ở giữa, nền là chính video làm mờ' : m.id === 'full' ? 'Cắt khung dọc lấp đầy màn hình' : 'Video ở giữa trên nền màu trơn'}</span>
+                    <span>{MODE_DESC[m.id]}</span>
                   </button>
                 ))}
               </div>
               <div className="grid3" style={{ marginTop: 16 }}>
-                {L.mode !== 'full' && <Slider label="Vị trí video Y" value={L.videoY} min={5} max={95} unit="%" onChange={(v) => set('layout', { videoY: v })} />}
-                {L.mode !== 'full' && <Slider label="Độ rộng video" value={L.videoScale} min={50} max={200} unit="%" onChange={(v) => set('layout', { videoScale: v })} />}
-                {L.mode === 'full' && <Slider label="Vị trí cắt ngang X" value={L.cropX} min={0} max={100} unit="%" onChange={(v) => set('layout', { cropX: v })} />}
-                <Slider label="Zoom vào giữa" value={L.zoom} min={100} max={200} unit="%" onChange={(v) => set('layout', { zoom: v })} />
+                {(L.mode === 'blur' || L.mode === 'black') && <Slider label="Vị trí video Y" value={L.videoY} min={5} max={95} unit="%" onChange={(v) => set('layout', { videoY: v })} />}
+                {(L.mode === 'blur' || L.mode === 'black') && <Slider label="Độ rộng video" value={L.videoScale} min={50} max={200} unit="%" onChange={(v) => set('layout', { videoScale: v })} />}
+                {(L.mode === 'full' || L.mode === 'game') && <Slider label={L.mode === 'game' ? 'Vị trí màn hình game X' : 'Vị trí khung X'} value={L.cropX} min={0} max={100} unit="%" onChange={(v) => set('layout', { cropX: v })} />}
+                {L.mode === 'full' && <Slider label="Vị trí khung Y" value={L.cropY ?? 50} min={0} max={100} unit="%" onChange={(v) => set('layout', { cropY: v })} />}
+                {L.mode !== 'game' && <Slider label={L.mode === 'full' ? 'Zoom (cận mặt podcast)' : 'Zoom vào giữa'} value={L.zoom} min={100} max={L.mode === 'full' ? 400 : 200} unit="%" onChange={(v) => set('layout', { zoom: v })} />}
                 {L.mode === 'blur' && <Slider label="Độ mờ nền" value={L.blur} min={2} max={60} onChange={(v) => set('layout', { blur: v })} />}
                 {L.mode === 'blur' && <Slider label="Làm tối nền" value={L.dim} min={0} max={90} unit="%" onChange={(v) => set('layout', { dim: v })} />}
                 {L.mode === 'black' && <div><div className="slider-label">Màu nền</div><ColorBtn label="Màu nền" value={L.bgColor} onChange={(v) => set('layout', { bgColor: v })} /></div>}
               </div>
+              {L.mode === 'game' && (
+                <div className="subcard">
+                  <div className="row between wrap gap8">
+                    <div className="seg">
+                      <button className={L.camLayout !== 'pip' ? 'on' : ''} onClick={() => set('layout', { camLayout: 'split' })}>Chia đôi: camera + game</button>
+                      <button className={L.camLayout === 'pip' ? 'on' : ''} onClick={() => set('layout', { camLayout: 'pip' })}>Game full + khung camera nổi</button>
+                    </div>
+                    <Btn icon="image" variant="primary" onClick={() => setCamOpen(true)}>Chọn vùng camera trên video</Btn>
+                  </div>
+                  {L.camLayout !== 'pip' ? (
+                    <div className="grid3" style={{ marginTop: 14 }}>
+                      <Slider label="Chiều cao camera" value={L.camSplit} min={15} max={70} unit="%" onChange={(v) => set('layout', { camSplit: v })} />
+                      <div><div className="slider-label">Camera nằm</div>
+                        <div className="seg sm"><button className={L.camPos !== 'bottom' ? 'on' : ''} onClick={() => set('layout', { camPos: 'top' })}>Trên</button><button className={L.camPos === 'bottom' ? 'on' : ''} onClick={() => set('layout', { camPos: 'bottom' })}>Dưới</button></div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="row gap16 wrap align-end" style={{ marginTop: 14 }}>
+                      <div style={{ width: 180 }}><Slider label="Kích thước camera" value={L.pipW} min={15} max={100} unit="%" onChange={(v) => set('layout', { pipW: v })} /></div>
+                      <div style={{ width: 160 }}><Slider label="Vị trí X" value={L.pipX} min={5} max={95} step={0.5} unit="%" onChange={(v) => set('layout', { pipX: v })} /></div>
+                      <div style={{ width: 160 }}><Slider label="Vị trí Y" value={L.pipY} min={3} max={97} step={0.5} unit="%" onChange={(v) => set('layout', { pipY: v })} /></div>
+                      <div><div className="slider-label">Hình dạng</div>
+                        <div className="seg sm"><button className={L.camShape !== 'circle' ? 'on' : ''} onClick={() => set('layout', { camShape: 'rect' })}>Chữ nhật</button><button className={L.camShape === 'circle' ? 'on' : ''} onClick={() => set('layout', { camShape: 'circle' })}>Tròn</button></div>
+                      </div>
+                      <Toggle checked={L.camBorder} onChange={(v) => set('layout', { camBorder: v })} label="Viền" />
+                      {L.camBorder && <ColorBtn label="Màu viền" value={L.camBorderColor} onChange={(v) => set('layout', { camBorderColor: v })} />}
+                    </div>
+                  )}
+                  <p className="muted small" style={{ marginBottom: 0 }}>Vùng camera: {Math.round(L.cam.w * 100)}% × {Math.round(L.cam.h * 100)}% khung gốc, tại ({Math.round(L.cam.x * 100)}%, {Math.round(L.cam.y * 100)}%). Có thể kéo trực tiếp trong khung xem trước.</p>
+                </div>
+              )}
             </>
           )}
 
@@ -293,6 +361,42 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
             </>
           )}
 
+          {tab === 'chat' && (
+            <>
+              <div className="row between wrap gap8">
+                <Toggle checked={C.show} onChange={(v) => set('chat', { show: v })} label="Hiện khung chat replay trên short" />
+                <span className="muted small">Chỉ hiện ở video có chat replay · khung xem trước dùng chat thật tại vị trí đang xem</span>
+              </div>
+              <div className="grid4" style={{ marginTop: 14 }}>
+                <Slider label="Vị trí X" value={C.x} min={0} max={80} step={0.5} unit="%" onChange={(v) => set('chat', { x: v })} />
+                <Slider label="Vị trí Y" value={C.y} min={0} max={95} step={0.5} unit="%" onChange={(v) => set('chat', { y: v })} />
+                <Slider label="Chiều rộng" value={C.w} min={20} max={100} unit="%" onChange={(v) => set('chat', { w: v })} />
+                <Slider label="Chiều cao" value={C.h} min={5} max={60} unit="%" onChange={(v) => set('chat', { h: v })} />
+              </div>
+              <div className="grid3" style={{ marginTop: 14 }}>
+                <Field label="Font chữ"><Select value={C.font} onChange={(v) => set('chat', { font: v })} options={FONTS.map((f) => ({ id: f, name: f }))} /></Field>
+                <Slider label="Cỡ chữ" value={C.size} min={20} max={60} onChange={(v) => set('chat', { size: v })} />
+                <div className="row gap8 align-end">
+                  <ColorBtn label="Chữ" value={C.color} onChange={(v) => set('chat', { color: v })} />
+                  <ColorBtn label="Tên người chat" value={C.nameColor} onChange={(v) => set('chat', { nameColor: v })} />
+                </div>
+              </div>
+              <div className="subcard row gap16 wrap align-end">
+                <b style={{ alignSelf: 'center' }}>Nền khung chat</b>
+                <div className="chips">
+                  {[['#000000', 45, 'Đen mờ'], ['#000000', 0, 'Không nền'], ['#FFFFFF', 80, 'Trắng'], ['#1E1B4B', 75, 'Tím than'], ['#7F1D1D', 70, 'Đỏ đô']].map(([bg, op, name]) => (
+                    <button key={name} className={C.bg === bg && C.bgOpacity === op ? 'on' : ''}
+                      onClick={() => set('chat', { bg, bgOpacity: op, ...(bg === '#FFFFFF' ? { color: '#111111', nameColor: '#2563EB', outline: false } : { color: '#FFFFFF', nameColor: C.nameColor === '#2563EB' ? '#FFD400' : C.nameColor, outline: op === 0 }) })}>{name}</button>
+                  ))}
+                </div>
+                <ColorBtn label="Màu nền" value={C.bg} onChange={(v) => set('chat', { bg: v })} />
+                <div style={{ width: 160 }}><Slider label="Độ đục" value={C.bgOpacity} min={0} max={100} unit="%" onChange={(v) => set('chat', { bgOpacity: v })} /></div>
+                <div style={{ width: 160 }}><Slider label="Bo góc" value={C.radius} min={0} max={60} onChange={(v) => set('chat', { radius: v })} /></div>
+                <Toggle checked={C.outline} onChange={(v) => set('chat', { outline: v })} label="Viền chữ" />
+              </div>
+            </>
+          )}
+
           {tab === 'audio' && (
             <>
               <div className="grid3">
@@ -335,6 +439,7 @@ export default function CreateView({ settings, saveSettings, design, setDesign, 
         </div>
       </section>
 
+      {camOpen && <CamPicker frame={frame?.frame} info={frame?.info} layout={L} onClose={() => setCamOpen(false)} onSave={(p) => { set('layout', p); setCamOpen(false); }} />}
       {saveOpen && (
         <Modal title="Lưu mẫu giao diện" onClose={() => setSaveOpen(false)} width={420}
           footer={<><Btn onClick={() => setSaveOpen(false)}>Hủy</Btn><Btn variant="primary" icon="bookmark" onClick={saveTpl}>Lưu</Btn></>}>

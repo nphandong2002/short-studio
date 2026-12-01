@@ -15,8 +15,12 @@ async function probe(file) {
   return { duration: Number(j.format?.duration) || 0, width: v?.width || 1920, height: v?.height || 1080, fps, hasAudio: !!a, size: Number(j.format?.size) || 0 };
 }
 
-async function extractAudio(src, out, { mp3 = false, signal, duration, onProgress } = {}) {
-  const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2', '-y', '-i', src, '-vn', '-ac', '1', '-ar', '16000'];
+async function extractAudio(src, out, { mp3 = false, signal, duration, onProgress, ss, t } = {}) {
+  const args = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2', '-y'];
+  if (ss != null) args.push('-ss', Number(ss).toFixed(3));
+  args.push('-i', src);
+  if (t != null) { args.push('-t', Number(t).toFixed(3)); duration = duration || t; }
+  args.push('-vn', '-ac', '1', '-ar', '16000');
   if (mp3) args.push('-c:a', 'libmp3lame', '-b:a', '24k'); else args.push('-c:a', 'pcm_s16le');
   args.push(out);
   await run(paths.ffmpeg, args, {
@@ -51,6 +55,21 @@ function mapWords(words, segments) {
   return out;
 }
 
+// Camera box for the "game" layout (1080x1920 units). Shared shape with the preview (src/lib/design.js camGeometry).
+function camGeometry(L, info) {
+  const r = { x: 0.7, y: 0.05, w: 0.28, h: 0.3, ...(L.cam || {}) };
+  const ar = L.camAr || ((r.h * (info?.height || 1080)) / (r.w * (info?.width || 1920)));
+  if ((L.camLayout || 'split') === 'split') {
+    const camH = even(1920 * (L.camSplit ?? 40) / 100);
+    return { region: r, split: true, camH, gameH: 1920 - camH, camBottom: L.camPos === 'bottom' };
+  }
+  const circle = L.camShape === 'circle';
+  const w = even(1080 * (L.pipW ?? 38) / 100);
+  const h = circle ? w : even(w * ar);
+  const x = Math.round(1080 * (L.pipX ?? 75) / 100 - w / 2), y = Math.round(1920 * (L.pipY ?? 15) / 100 - h / 2);
+  return { region: r, split: false, circle, w, h, x, y };
+}
+
 function buildFilter(spec, info, inputs) {
   const d = spec.design;
   const L = d.layout || {};
@@ -68,17 +87,33 @@ function buildFilter(spec, info, inputs) {
     parts.push(`[sv0]null[vc]`);
     if (hasA) parts.push(`[sa0]anull[ac]`);
   }
-  // 2. zoom (crop center)
+  // 2. zoom (crop center) — full / game modes handle zoom themselves
+  const mode = L.mode || 'blur';
   const zoom = Math.max(1, (L.zoom || 100) / 100);
   let src = 'vc';
-  if (zoom > 1.001) { parts.push(`[vc]crop=iw/${zoom.toFixed(3)}:ih/${zoom.toFixed(3)}[vz]`); src = 'vz'; }
+  if (zoom > 1.001 && mode !== 'full' && mode !== 'game') { parts.push(`[vc]crop=iw/${zoom.toFixed(3)}:ih/${zoom.toFixed(3)}[vz]`); src = 'vz'; }
   // 3. layout
-  const mode = L.mode || 'blur';
   const fw = even(1080 * (L.videoScale || 100) / 100);
   const Y = Math.round(1920 * (L.videoY ?? 50) / 100);
+  const cx = ((L.cropX ?? 50) / 100).toFixed(3), cy = ((L.cropY ?? 50) / 100).toFixed(3);
   if (mode === 'full') {
-    const cx = (L.cropX ?? 50) / 100;
-    parts.push(`[${src}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)*${cx.toFixed(3)}:(ih-1920)/2[v0]`);
+    // cover 9:16 scaled by zoom, then pan (same math as the preview: object-position + scale around it)
+    parts.push(`[${src}]scale=${even(1080 * zoom)}:${even(1920 * zoom)}:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)*${cx}:(ih-1920)*${cy}[v0]`);
+  } else if (mode === 'game') {
+    const g = camGeometry(L, info);
+    const r = g.region;
+    parts.push(`[${src}]split=2[gs][cs]`);
+    parts.push(`[cs]crop=iw*${r.w.toFixed(4)}:ih*${r.h.toFixed(4)}:iw*${r.x.toFixed(4)}:ih*${r.y.toFixed(4)}[camraw]`);
+    if (g.split) {
+      parts.push(`[camraw]scale=1080:${g.camH}:force_original_aspect_ratio=increase,crop=1080:${g.camH}[cam]`);
+      parts.push(`[gs]scale=1080:${g.gameH}:force_original_aspect_ratio=increase,crop=1080:${g.gameH}:(iw-1080)*${cx}:(ih-${g.gameH})/2[game]`);
+      parts.push(g.camBottom ? `[game][cam]vstack=inputs=2[v0]` : `[cam][game]vstack=inputs=2[v0]`);
+    } else {
+      parts.push(`[gs]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)*${cx}:(ih-1920)/2[game]`);
+      parts.push(`[camraw]scale=${g.w}:${g.h}:force_original_aspect_ratio=increase,crop=${g.w}:${g.h}` +
+        (g.circle ? `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='if(lte(hypot(X-W/2,Y-H/2),W/2-1),255,0)'` : '') + `[cam]`);
+      parts.push(`[game][cam]overlay=${g.x}:${g.y}:format=auto[v0]`);
+    }
   } else if (mode === 'black') {
     const bg = (L.bgColor || '#000000').replace('#', '0x');
     parts.push(`[${src}]scale=${fw}:-2[fg]`);
@@ -94,7 +129,8 @@ function buildFilter(spec, info, inputs) {
   // 4. overlay PNG (title + logo)
   let v = 'v0';
   if (inputs.overlay != null) { parts.push(`[v0][${inputs.overlay}:v]overlay=0:0:format=auto[v1]`); v = 'v1'; }
-  // 5. subtitles
+  // 5. live chat, then subtitles on top
+  if (inputs.chat) { parts.push(`[${v}]ass=chat.ass[vch]`); v = 'vch'; }
   if (inputs.subs) { parts.push(`[${v}]ass=subs.ass[v2]`); v = 'v2'; }
   parts.push(`[${v}]format=yuv420p[vout]`);
   // 6. audio
@@ -126,6 +162,10 @@ async function renderClip(spec, { overlayPng, onProgress, signal, encoderId } = 
   if (spec.design.sub?.show !== false && spec.words?.length) {
     fs.writeFileSync(path.join(work, 'subs.ass'), ass.build(spec.words, spec.design.sub || {}, { emotion: spec.emotion, duration: spec.duration }), 'utf8');
     inputs.subs = true;
+  }
+  if (spec.design.chat?.show && spec.chat?.length) {
+    fs.writeFileSync(path.join(work, 'chat.ass'), ass.buildChat(spec.chat, spec.design.chat, spec.duration), 'utf8');
+    inputs.chat = true;
   }
   const filter = buildFilter(spec, info, inputs);
   fs.writeFileSync(path.join(work, 'filter.txt'), filter);
@@ -171,4 +211,4 @@ async function renderClip(spec, { overlayPng, onProgress, signal, encoderId } = 
   return spec;
 }
 
-module.exports = { probe, extractAudio, grabFrame, mapWords, renderClip };
+module.exports = { probe, extractAudio, grabFrame, mapWords, renderClip, camGeometry };

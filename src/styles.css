@@ -340,3 +340,67 @@ textarea.masked { -webkit-text-security: disc; }
 .bar.big i { border-radius: 5px; }
 .status-job { display: inline-flex; align-items: center; gap: 8px; }
 .bar.mini { width: 90px; height: 5px; }
+
+/* ---------- preview: zoom / game / chat ---------- */
+.grab { cursor: grab; }
+.layer-abs { position: absolute; left: 0; right: 0; overflow: hidden; }
+.crop-box { position: relative; overflow: hidden; background: #161c28; pointer-events: none; }
+.crop-box img { position: absolute; max-width: none; pointer-events: none; }
+.ph-cam { display: grid; place-items: center; color: #c6cfdf; font-size: 12px; font-weight: 600; background: #1b2436; position: absolute; inset: 0; }
+.split-handle { position: absolute; left: 0; right: 0; height: 10px; cursor: ns-resize; z-index: 2; }
+.guides .split-handle:hover { background: rgba(96,165,250,.55); }
+.pip-hit { position: absolute; cursor: move; overflow: visible; }
+.pip-hit .crop-box { position: absolute; inset: 0; }
+.guides .pip-hit:hover { outline: 1px dashed rgba(96,165,250,.9); }
+.pip-hit .h-corner, .chat-hit .h-corner { z-index: 3; }
+.guides .pip-hit:hover .h-corner, .guides .chat-hit:hover .h-corner { background: #fff; border: 2px solid var(--primary2); border-radius: 3px; }
+.chat-hit { position: absolute; cursor: move; overflow: hidden; }
+.guides .chat-hit:hover { outline: 1px dashed rgba(96,165,250,.9); overflow: visible; }
+.chat-text { position: absolute; pointer-events: none; white-space: nowrap; overflow: hidden; }
+.chat-text b { margin-right: .3em; }
+.cam-pick { position: relative; background: #000; border-radius: 8px; overflow: hidden; user-select: none; display: grid; place-items: center; }
+.cam-pick img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.cam-rect { position: absolute; border: 2px solid #3b82f6; background: rgba(59,130,246,.18); box-shadow: 0 0 0 9999px rgba(0,0,0,.45); cursor: move; }
+.cam-rect span { position: absolute; left: 6px; top: 4px; font-size: 11px; font-weight: 700; color: #fff; background: #2563eb; padding: 1px 6px; border-radius: 4px; }
+.cam-rect i { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #2563eb; border-radius: 3px; cursor: nwse-resize; }
+.seg.sm button { padding: 4px 12px; font-size: 13px; }
+.tpl-icon.game::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 38%; background: #3b5b8f; }
+
+/* ---------- manual editor ---------- */
+.editor { display: flex; flex-direction: column; gap: 12px; }
+.editor-player { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; }
+.editor-player video { display: block; width: 100%; max-height: 420px; background: #000; cursor: pointer; }
+.editor-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--panel2); border-top: 1px solid var(--line); flex-wrap: wrap; }
+.editor-bar .btn { height: 32px; padding: 0 10px; }
+kbd { font: 600 10.5px 'Segoe UI'; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line2); color: var(--muted); background: var(--bg); }
+.tl { display: flex; flex-direction: column; gap: 6px; user-select: none; }
+.tl-main { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); overflow: hidden; }
+.tl-ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); cursor: col-resize; }
+.tl-ruler span { position: absolute; top: 3px; font-size: 10.5px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+.tl-ruler span::after { content: ''; position: absolute; left: 50%; top: 16px; width: 1px; height: 4px; background: var(--line2); }
+.tl-track { position: relative; cursor: crosshair; }
+.tl-track canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tl-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; pointer-events: none; }
+.tl-peak { position: absolute; top: 2px; transform: translateX(-50%); font-size: 12px; pointer-events: none; }
+.tl-cut { position: absolute; top: 18px; bottom: 4px; background: rgba(37,99,235,.28); border: 1.5px solid #3b82f6; border-radius: 6px; cursor: grab; }
+.tl-cut.on { background: rgba(250,204,21,.25); border-color: #facc15; }
+.tl-cut b { position: absolute; left: 4px; top: 2px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; }
+.tl-cut i { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+.tl-cut i.l { left: -4px; } .tl-cut i.r { right: -4px; }
+.tl-cut:hover i { background: rgba(255,255,255,.35); border-radius: 3px; }
+.tl-in { position: absolute; top: 0; bottom: 0; width: 2px; background: #22c55e; pointer-events: none; }
+.tl-in::before { content: 'I'; position: absolute; top: 0; left: 3px; font-size: 10px; font-weight: 700; color: #22c55e; }
+.tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); pointer-events: none; }
+.tl-overview { position: relative; height: 14px; border-radius: 4px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; }
+.tl-overview i { position: absolute; top: 2px; bottom: 2px; background: #3b82f6; border-radius: 2px; }
+.tl-overview b { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+.tl-overview span { position: absolute; top: -1px; bottom: -1px; border: 1.5px solid #facc15; border-radius: 4px; background: rgba(250,204,21,.1); cursor: grab; }
+.cut-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.cut-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.cut-row:last-child { border-bottom: none; }
+.cut-row.on { background: #14223e; }
+.cut-n { width: 20px; text-align: center; color: var(--muted); }
+.cut-time { display: flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.nudge { border: 1px solid var(--line2); background: var(--bg); border-radius: 5px; padding: 2px 6px; font: inherit; }
+.nudge:hover { border-color: var(--primary2); }
+.cut-len { width: 40px; text-align: right; font-size: 12.5px; color: var(--muted); }

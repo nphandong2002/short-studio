@@ -176,4 +176,4 @@ async function section(inf, start, end, dir, quality, signal, onProgress) {
 function cacheDir(inf) { return ensureDir(path.join(paths.cache, 'remote', inf.id)); }
 function sectionsDir(inf) { return ensureDir(path.join(ytdlp.downloadDir(), 'sections', inf.id)); }
 
-module.exports = { info, expand, captions, chatActivity, chatSpikes, section, cacheDir, sectionsDir };
+module.exports = { info, expand, pickCaption, captions, chatActivity, chatSpikes, section, cacheDir, sectionsDir };
